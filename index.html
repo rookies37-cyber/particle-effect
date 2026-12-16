@@ -1,0 +1,1574 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>分子凝聚特效</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; overflow: hidden; color: #eef4fb;
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+    font-weight: 300;
+    background:
+      radial-gradient(120% 90% at 50% 38%, #0d1728 0%, #060b14 52%, #02040a 100%);
+  }
+  #cam {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; display: none; z-index: 0;
+  }
+  #cam.mirror { transform: scaleX(-1); }
+  #dim {
+    position: fixed; inset: 0; z-index: 1; background: #04070d;
+    opacity: 0; pointer-events: none; transition: opacity .3s;
+  }
+  #stage { position: fixed; inset: 0; z-index: 2; display: block; }
+  .vignette {
+    position: fixed; inset: 0; z-index: 3; pointer-events: none;
+    background: radial-gradient(90% 80% at 50% 45%, transparent 58%, rgba(0,0,0,.42) 100%);
+  }
+
+  /* 狀態提示 */
+  #status {
+    position: fixed; z-index: 10;
+    top: calc(14px + env(safe-area-inset-top, 0px)); left: 14px;
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 15px 8px 12px; border-radius: 999px;
+    background: rgba(7, 11, 18, .52); border: 1px solid rgba(190, 220, 255, .14);
+    backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    font-size: 12.5px; letter-spacing: .1em; max-width: calc(100vw - 28px);
+    color: rgba(232, 242, 252, .92);
+  }
+  #dot {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: #8fb8d8; box-shadow: 0 0 10px 2px rgba(143,184,216,.55);
+    animation: pulse 2.6s ease-in-out infinite;
+  }
+  #status.condense #dot { background: #fff; box-shadow: 0 0 12px 3px rgba(255,255,255,.75); animation-duration: 1.4s; }
+  #status.error #dot { background: #ff9d8a; box-shadow: 0 0 10px 2px rgba(255,157,138,.6); animation: none; }
+  @keyframes pulse { 0%,100% { transform: scale(1); opacity: .7; } 50% { transform: scale(1.4); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #dot { animation: none; } }
+
+  #privacy {
+    position: fixed; z-index: 10; left: 16px;
+    bottom: calc(80px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    font-size: 11px; color: rgba(210, 228, 245, .45); letter-spacing: .12em;
+    text-shadow: 0 1px 6px rgba(0,0,0,.8); pointer-events: none;
+  }
+
+  /* 底部控制列 */
+  #bar {
+    position: fixed; z-index: 11; left: 0; right: 0; bottom: 0;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+    padding: 26px 14px calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: linear-gradient(to top, rgba(2,4,9,.78), rgba(2,4,9,0));
+  }
+  button {
+    font: inherit; font-weight: 300; cursor: pointer; color: rgba(232,241,250,.92);
+    min-height: 40px; padding: 8px 18px; border-radius: 999px;
+    background: rgba(13, 21, 34, .55); border: 1px solid rgba(190,220,255,.2);
+    backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+    font-size: 13.5px; letter-spacing: .14em; transition: background .25s, border-color .25s;
+  }
+  button:hover { background: rgba(34, 52, 76, .65); border-color: rgba(190,220,255,.38); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .38; cursor: default; transform: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 1.5px solid rgba(159,208,255,.85); outline-offset: 2px; }
+  #camBtn {
+    background: rgba(242, 248, 255, .94); color: #0a1420; border-color: transparent;
+    font-weight: 500; padding: 9px 28px; box-shadow: 0 0 28px rgba(190,225,255,.32);
+  }
+  #camBtn:hover { background: #fff; }
+  #camBtn.on { background: rgba(255, 216, 202, .94); box-shadow: 0 0 24px rgba(255,190,160,.28); }
+  button[aria-pressed="true"] { border-color: rgba(255,255,255,.7); background: rgba(52, 78, 110, .7); }
+
+  /* 設定面板（預設收起） */
+  #panel {
+    position: fixed; z-index: 11; left: 50%; transform: translate(-50%, 12px);
+    bottom: calc(76px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    width: min(640px, calc(100vw - 24px));
+    max-height: min(62vh, 560px); overflow-y: auto; overscroll-behavior: contain;
+    background: rgba(7, 11, 18, .66); border: 1px solid rgba(190,220,255,.15);
+    border-radius: 22px; padding: 20px 22px 16px;
+    backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+    display: none;
+  }
+  #panel.open { display: block; transform: translate(-50%, 0); animation: panelIn .3s ease; }
+  @keyframes panelIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 32px; }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; gap: 12px; } }
+  .ctl label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 12.5px; letter-spacing: .14em; color: rgba(226,238,250,.82); margin-bottom: 2px;
+  }
+  .ctl label output { color: #fff; font-variant-numeric: tabular-nums; font-size: 12px; letter-spacing: .04em; }
+  .ctl input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 34px; margin: 0; background: transparent; cursor: pointer;
+  }
+  .ctl input[type="range"]::-webkit-slider-runnable-track {
+    height: 2px; border-radius: 2px; background: rgba(190,220,255,.28);
+  }
+  .ctl input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 17px; height: 17px; margin-top: -7.5px; border-radius: 50%;
+    background: #f2f8ff; border: 1px solid rgba(140,190,240,.7);
+    box-shadow: 0 0 12px rgba(190,225,255,.55);
+  }
+  .ctl input[type="range"]::-moz-range-track {
+    height: 2px; border-radius: 2px; background: rgba(190,220,255,.28);
+  }
+  .ctl input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #f2f8ff; border: 1px solid rgba(140,190,240,.7);
+    box-shadow: 0 0 12px rgba(190,225,255,.55);
+  }
+  .ctl select {
+    width: 100%; min-height: 42px; font: inherit; font-size: 13.5px; color: #eef4fb;
+    letter-spacing: .06em;
+    background: rgba(18, 30, 46, .85); border: 1px solid rgba(190,220,255,.24);
+    border-radius: 12px; padding: 8px 12px; cursor: pointer; margin-top: 4px;
+  }
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .toggles button { min-height: 38px; padding: 7px 16px; font-size: 13px; }
+  #panel .note {
+    margin: 16px 0 2px; font-size: 12px; line-height: 1.85; font-weight: 300;
+    color: rgba(200, 220, 240, .6); letter-spacing: .06em;
+  }
+  @media (max-width: 560px) {
+    #privacy { display: none; }
+    #bar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+    button { padding: 8px 13px; font-size: 13px; letter-spacing: .08em; }
+    #camBtn { padding: 9px 20px; }
+    #panel { bottom: calc(122px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); max-height: 56vh; }
+    #status { font-size: 12px; letter-spacing: .06em; }
+  }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="dim"></div>
+<canvas id="stage"></canvas>
+<div class="vignette"></div>
+
+<div id="status" role="status" aria-live="polite"><span id="dot"></span><span id="statusText">預覽中：分子正在凝聚成全身人形…</span></div>
+<div id="privacy">鏡頭影像只在本機瀏覽器處理，不會上傳</div>
+
+<section id="panel" aria-label="特效設定">
+  <div class="grid">
+    <div class="ctl">
+      <label for="count">粒子數量 <output id="countOut"></output></label>
+      <input id="count" type="range" min="8000" max="50000" step="1000">
+    </div>
+    <div class="ctl">
+      <label for="strength">凝聚強度 <output id="strengthOut"></output></label>
+      <input id="strength" type="range" min="20" max="220" step="5">
+    </div>
+    <div class="ctl">
+      <label for="flow">流動速度 <output id="flowOut"></output></label>
+      <input id="flow" type="range" min="0" max="220" step="5">
+    </div>
+    <div class="ctl">
+      <label for="theme">顏色主題</label>
+      <select id="theme">
+        <option value="white">白霧（青藍邊緣・金色微光）</option>
+        <option value="cyan">青藍星雲</option>
+        <option value="gold">金色塵光</option>
+        <option value="rainbow">虹彩</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <label for="dimRange">鏡頭畫面暗化 <output id="dimOut"></output></label>
+      <input id="dimRange" type="range" min="0" max="95" step="5">
+    </div>
+  </div>
+  <div class="toggles">
+    <button id="showCam" type="button" aria-pressed="false">顯示鏡頭畫面</button>
+    <button id="mirrorBtn" type="button" aria-pressed="true">鏡像</button>
+  </div>
+  <p class="note">
+    開啟鏡頭站到畫面裡，分子會像一團會呼吸的雲霧填滿你的人像、凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。
+  </p>
+</section>
+
+<nav id="bar" aria-label="主要控制">
+  <button id="camBtn" type="button">開啟鏡頭</button>
+  <button id="panelBtn" type="button" aria-expanded="false">設定</button>
+  <button id="fsBtn" type="button">全螢幕</button>
+  <button id="shotBtn" type="button">截圖下載</button>
+</nav>
+
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('stage');
+  var video = document.getElementById('cam');
+  var dimEl = document.getElementById('dim');
+  var statusEl = document.getElementById('status');
+  var statusText = document.getElementById('statusText');
+
+  var isMobile = Math.min(screen.width, screen.height) < 760 || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* WebGL 偵測：不支援時 fallback 到 Canvas 2D 渲染（同一套粒子物理） */
+  var gl = null;
+  try {
+    var probe = document.createElement('canvas');
+    var probeCtx = probe.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false })
+      || probe.getContext('experimental-webgl');
+    if (probeCtx) {
+      gl = canvas.getContext('webgl', {
+        alpha: true, antialias: false, depth: false, stencil: false,
+        premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance'
+      });
+    }
+  } catch (e) { gl = null; }
+  var ctx2d = gl ? null : canvas.getContext('2d');
+
+  var settings = {
+    count: gl ? (isMobile ? 20000 : 36000) : 10000,
+    strength: 1.0,
+    flow: reducedMotion ? 0.45 : 1.0,
+    theme: 'white',
+    showCam: false,
+    dim: 0.80,
+    mirror: true
+  };
+  var MAX = 50000;
+  var activeCount = settings.count;
+  var renderScale = 1;           // 效能降級時降低場景解析度
+  var W = 0, H = 0, DPR = 1;
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  /* ---------- 顏色主題：克制的色票（核心 → 中層 → 邊緣 + 少量亮點） ---------- */
+  var PALETTES = {
+    white:   { core: [1.00, 1.00, 1.00], mid: [0.80, 0.90, 1.00], edge: [0.46, 0.66, 0.92], accent: [1.00, 0.80, 0.50], rainbow: 0 },
+    cyan:    { core: [0.93, 1.00, 1.00], mid: [0.42, 0.84, 1.00], edge: [0.10, 0.42, 0.92], accent: [0.78, 1.00, 0.94], rainbow: 0 },
+    gold:    { core: [1.00, 0.98, 0.90], mid: [1.00, 0.80, 0.42], edge: [0.82, 0.45, 0.15], accent: [1.00, 1.00, 1.00], rainbow: 0 },
+    rainbow: { core: [1.00, 1.00, 1.00], mid: [0.70, 0.85, 1.00], edge: [0.40, 0.50, 0.95], accent: [1.00, 0.85, 0.60], rainbow: 1 }
+  };
+  var THEME_HEX = {
+    white:   ['#ffffff', '#eaf5ff', '#cfe9ff', '#9fc6ea', '#fff1d4'],
+    cyan:    ['#eafcff', '#aee9ff', '#6fd3ff', '#3fb6ff', '#c9f4ff'],
+    gold:    ['#fffbe9', '#ffeeb8', '#ffd97a', '#ffb84d', '#fff3d0'],
+    rainbow: ['#ff8a8a', '#ffc46b', '#fff38a', '#9dff9d', '#7ad9ff', '#b49dff']
+  };
+  var sprites = [];
+  function hexRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [n >> 16 & 255, n >> 8 & 255, n & 255];
+  }
+  function hexA(hex, a) {
+    var c = hexRgb(hex);
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  }
+  function makeSprites() {
+    sprites = THEME_HEX[settings.theme].map(function (color) {
+      var c = document.createElement('canvas'); c.width = c.height = 32;
+      var g = c.getContext('2d');
+      var grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.25, color);
+      grad.addColorStop(0.6, hexA(color, 0.30));
+      grad.addColorStop(1, hexA(color, 0));
+      g.fillStyle = grad; g.fillRect(0, 0, 32, 32);
+      return c;
+    });
+  }
+  makeSprites();
+
+  /* ---------- 粒子資料（typed arrays，CPU 物理 + GPU 渲染） ----------
+     三層：細顆粒（亮、小）、中霧（柔）、大團霧氣（淡、大），營造雲的厚度。
+     88% 填滿形體內部，10% 邊緣絲縷逸散，2% 逸散拖尾。 */
+  var px = new Float32Array(MAX), py = new Float32Array(MAX);
+  var vx = new Float32Array(MAX), vy = new Float32Array(MAX);
+  var tx = new Float32Array(MAX), ty = new Float32Array(MAX);
+  var tDepth = new Float32Array(MAX);
+  var pSeed = new Float32Array(MAX), pDelay = new Float32Array(MAX);
+  var pU = new Float32Array(MAX);
+  var pJitX = new Float32Array(MAX), pJitY = new Float32Array(MAX);
+  var pSpreadW = new Float32Array(MAX), pSpreadC = new Float32Array(MAX);
+  var pAnchorX = new Float32Array(MAX), pAnchorY = new Float32Array(MAX);
+  var pBucket = new Uint8Array(MAX), pRole = new Uint8Array(MAX); // 0 填滿 1 邊緣 2 逸散
+  var dynBuf = new Float32Array(MAX * 4);    // x, y, depth, speed
+  var staticBuf = new Float32Array(MAX * 4); // seed, size, alpha, role
+
+  (function initParticles() {
+    for (var i = 0; i < MAX; i++) {
+      var hash = ((i * 2654435761) >>> 0) % 1000 / 1000;
+      var hash2 = ((i * 2246822519) >>> 0) % 1000 / 1000;
+      var layer = hash < 0.58 ? 0 : (hash < 0.88 ? 1 : 2);
+      var ang = Math.random() * Math.PI * 2;
+      var rad = Math.pow(Math.random(), 0.62);
+      pAnchorX[i] = Math.cos(ang) * rad;
+      pAnchorY[i] = Math.sin(ang) * rad * (0.52 + Math.random() * 0.3);
+      pBucket[i] = Math.min(15, (rad * 16) | 0);
+      pSeed[i] = Math.random();
+      pDelay[i] = Math.random();
+      pU[i] = (i * 0.61803398875) % 1;      // 黃金比例序列均勻鋪滿目標點
+      pRole[i] = hash2 > 0.98 ? 2 : (hash2 < 0.10 ? 1 : 0);
+      pJitX[i] = (Math.random() - 0.5) * 6.4;
+      pJitY[i] = (Math.random() - 0.5) * 6.4;
+      pSpreadC[i] = pRole[i] === 1 ? 2.1 : (pRole[i] === 2 ? 1.3 : 1);
+      pSpreadW[i] = pRole[i] === 2 ? 7 : pSpreadC[i];
+      tx[i] = 0; ty[i] = 0; tDepth[i] = 0.4;
+      var size = layer === 0 ? 1.45 + Math.pow(Math.random(), 2) * 2.0
+        : layer === 1 ? 2.7 + Math.random() * 3.2
+        : 5.4 + Math.random() * 6.5;
+      var alpha = layer === 0 ? 0.42 : layer === 1 ? 0.20 : 0.07;
+      staticBuf[i * 4] = pSeed[i];
+      staticBuf[i * 4 + 1] = size;
+      staticBuf[i * 4 + 2] = alpha;
+      staticBuf[i * 4 + 3] = pRole[i];
+    }
+  })();
+
+  function scatterInitial() {
+    var cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.46;
+    for (var i = 0; i < MAX; i++) {
+      px[i] = cx + pAnchorX[i] * R * (W > H ? 1.3 : 0.85);
+      py[i] = cy + pAnchorY[i] * R;
+      vx[i] = 0; vy[i] = 0;
+    }
+  }
+
+  /* ---------- Curl noise 流場（粗網格預算，粒子雙線性取樣） ----------
+     以位勢函數的旋度產生無散度流場，粒子如煙霧絲縷流動而非隨機抖動。 */
+  var FW = 56, FH = 32;
+  var flowField = new Float32Array(FW * 72 * 2);
+  function resizeFlow() {
+    FH = clamp(Math.round(FW * H / Math.max(1, W)), 22, 72);
+  }
+  function updateFlow(t) {
+    var aspect = W / Math.max(1, H);
+    var t1 = t * 0.32, t2 = t * 0.24, t3 = t * 0.17;
+    for (var gy = 0; gy < FH; gy++) {
+      var ny = gy / (FH - 1) * 2 - 1;
+      for (var gx = 0; gx < FW; gx++) {
+        var nx = (gx / (FW - 1) * 2 - 1) * aspect;
+        var a = nx * 2.6 + t1, b = ny * 2.4 - t2;
+        var c = nx * 1.5 + ny * 2.1 - t3 * 1.4;
+        var d = nx * 3.9 - ny * 3.3 + t3;
+        var dPsiDy = Math.sin(a) * (-Math.sin(b)) * 2.4
+          + 0.6 * Math.cos(c) * 2.1
+          + 0.4 * Math.sin(d) * 3.3;
+        var dPsiDx = Math.cos(a) * Math.cos(b) * 2.6
+          + 0.6 * Math.cos(c) * 1.5
+          - 0.4 * Math.sin(d) * 3.9;
+        var idx = (gy * FW + gx) * 2;
+        flowField[idx] = dPsiDy * 0.30;
+        flowField[idx + 1] = -dPsiDx * 0.30;
+      }
+    }
+  }
+
+  /* ---------- 形體目標：內部填滿池（依深度加密）+ 邊緣逸散點 ---------- */
+  var targets = null;          // { edge:[], fill:[], coverage, cx, cy }
+  var shapeCoverage = 0;
+  var presence = 0.8, presenceGoal = 0;
+  var mode = 'preview';        // preview | camera
+  var lastShapeAt = 0;
+  var handFreshAt = 0, poseFreshAt = 0;
+  var transitionAt = -1e9;     // 形體切換時刻（散開如煙 → 再凝聚）
+
+  function assignTargets() {
+    if (!targets || !targets.fill.length) return;
+    var fill = targets.fill, edge = targets.edge;
+    var n = Math.min(MAX, Math.max(activeCount, settings.count));
+    for (var i = 0; i < n; i++) {
+      var list = (pRole[i] === 1 && edge.length) ? edge : fill;
+      var pt = list[Math.min(list.length - 1, (pU[i] * list.length) | 0)];
+      tx[i] = pt.x; ty[i] = pt.y; tDepth[i] = pt.d || 0;
+    }
+  }
+
+  /* 形體切換：給粒子一股向外＋流場方向的衝量，彈簧暫時放鬆，煙散後再凝聚 */
+  function scatterPulse(now) {
+    transitionAt = now;
+    var cx = targets ? targets.cx : W / 2, cy = targets ? targets.cy : H / 2;
+    for (var i = 0; i < activeCount; i++) {
+      var dx = px[i] - cx, dy = py[i] - cy;
+      var len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var mag = (0.18 + pSeed[i] * 0.65) * (pRole[i] === 1 ? 1.7 : 1);
+      vx[i] += dx / len * mag + (pSeed[i] - 0.5) * 0.8;
+      vy[i] += dy / len * mag + (pDelay[i] - 0.5) * 0.8;
+    }
+  }
+
+  /* 遮罩網格（人像剪影與手掌共用同一解析度，才能合併） */
+  var GW = isMobile ? 224 : 288, GH = 162;
+  var humanFloat = null, handMask = null;
+  var maskDirty = false, lastBuildAt = 0;
+  function ensureGrid(vw, vh) {
+    var gh = clamp(Math.round(GW * vh / vw), 60, 420);
+    if (gh !== GH || !humanFloat) {
+      GH = gh;
+      humanFloat = new Float32Array(GW * GH);
+      handMask = new Uint8Array(GW * GH);
+      maskDirty = true;
+    }
+  }
+  ensureGrid(16, 9);
+
+  /* 形態學清理：3x3 多數決（去噪 + 補小洞），再移除太小的連通區塊 */
+  function cleanMask(src, gw, gh) {
+    var total = gw * gh, tmp = new Uint8Array(total), x, y, dx, dy;
+    for (y = 0; y < gh; y++) {
+      for (x = 0; x < gw; x++) {
+        var c = 0;
+        for (dy = -1; dy <= 1; dy++) {
+          var yy = y + dy; if (yy < 0 || yy >= gh) continue;
+          for (dx = -1; dx <= 1; dx++) {
+            var xx = x + dx; if (xx < 0 || xx >= gw) continue;
+            c += src[yy * gw + xx];
+          }
+        }
+        tmp[y * gw + x] = c >= 5 ? 1 : 0;
+      }
+    }
+    var label = new Int32Array(total).fill(-1), sizes = [], stack = [];
+    for (var s = 0; s < total; s++) {
+      if (!tmp[s] || label[s] >= 0) continue;
+      var id = sizes.length, size = 0;
+      stack.length = 0; stack.push(s); label[s] = id;
+      while (stack.length) {
+        var p = stack.pop(); size++;
+        var pxp = p % gw, pyp = (p / gw) | 0;
+        if (pxp > 0 && tmp[p - 1] && label[p - 1] < 0) { label[p - 1] = id; stack.push(p - 1); }
+        if (pxp < gw - 1 && tmp[p + 1] && label[p + 1] < 0) { label[p + 1] = id; stack.push(p + 1); }
+        if (pyp > 0 && tmp[p - gw] && label[p - gw] < 0) { label[p - gw] = id; stack.push(p - gw); }
+        if (pyp < gh - 1 && tmp[p + gw] && label[p + gw] < 0) { label[p + gw] = id; stack.push(p + gw); }
+      }
+      sizes.push(size);
+    }
+    var minSize = Math.max(36, total * 0.0009);
+    var biggest = 0;
+    for (var k = 0; k < sizes.length; k++) if (sizes[k] > sizes[biggest]) biggest = k;
+    var out = new Uint8Array(total);
+    for (var j = 0; j < total; j++) {
+      if (tmp[j] && (sizes[label[j]] >= minSize || label[j] === biggest)) out[j] = 1;
+    }
+    return out;
+  }
+
+  /* 雲霧底光：把遮罩縮小模糊，墊在粒子下給形體體積感 */
+  var glowCanvas = document.createElement('canvas');
+  var glowSrc = document.createElement('canvas');
+  var glowDirty = false, glowReady = false;
+  function buildGlow(mask, gw, gh) {
+    if (glowSrc.width !== gw || glowSrc.height !== gh) { glowSrc.width = gw; glowSrc.height = gh; }
+    var g = glowSrc.getContext('2d');
+    var img = g.createImageData(gw, gh);
+    var rgb = hexRgb(THEME_HEX[settings.theme][2]);
+    for (var i = 0; i < gw * gh; i++) {
+      if (!mask[i]) continue;
+      var j = i * 4;
+      img.data[j] = rgb[0]; img.data[j + 1] = rgb[1]; img.data[j + 2] = rgb[2]; img.data[j + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    var sw = Math.max(8, Math.round(gw / 8)), sh = Math.max(8, Math.round(gh / 8));
+    if (glowCanvas.width !== sw || glowCanvas.height !== sh) { glowCanvas.width = sw; glowCanvas.height = sh; }
+    var sg = glowCanvas.getContext('2d');
+    sg.imageSmoothingEnabled = true;
+    sg.globalCompositeOperation = 'copy';
+    sg.drawImage(glowSrc, 0, 0, sw, sh);
+    glowDirty = true; glowReady = true;
+  }
+
+  /* 由遮罩產生目標：深度 BFS，中心格取樣權重高（更密更亮），邊緣格進逸散清單。
+     preserveMask（手掌）不經清理直接併入，手指不被侵蝕。 */
+  function targetsFromMask(mask, gw, gh, mapper, preserveMask) {
+    var m = cleanMask(mask, gw, gh);
+    var total = gw * gh, i, x, y;
+    if (preserveMask) for (i = 0; i < total; i++) if (preserveMask[i]) m[i] = 1;
+    var inside = 0;
+    for (i = 0; i < total; i++) inside += m[i];
+
+    var dist = new Int16Array(total).fill(-1);
+    var queue = new Int32Array(total), qh = 0, qt = 0;
+    for (y = 0; y < gh; y++) {
+      for (x = 0; x < gw; x++) {
+        i = y * gw + x;
+        if (!m[i]) continue;
+        if (x === 0 || y === 0 || x === gw - 1 || y === gh - 1 ||
+            !m[i - 1] || !m[i + 1] || !m[i - gw] || !m[i + gw]) {
+          dist[i] = 0; queue[qt++] = i;
+        }
+      }
+    }
+    while (qh < qt) {
+      var p = queue[qh++], pxp = p % gw, d = dist[p] + 1;
+      if (pxp > 0 && m[p - 1] && dist[p - 1] < 0) { dist[p - 1] = d; queue[qt++] = p - 1; }
+      if (pxp < gw - 1 && m[p + 1] && dist[p + 1] < 0) { dist[p + 1] = d; queue[qt++] = p + 1; }
+      if (p >= gw && m[p - gw] && dist[p - gw] < 0) { dist[p - gw] = d; queue[qt++] = p - gw; }
+      if (p < total - gw && m[p + gw] && dist[p + gw] < 0) { dist[p + gw] = d; queue[qt++] = p + gw; }
+    }
+
+    var edge = [], fill = [], sumX = 0, sumY = 0;
+    for (y = 0; y < gh; y++) {
+      for (x = 0; x < gw; x++) {
+        i = y * gw + x;
+        if (!m[i]) continue;
+        var dn = Math.min(dist[i], 18) / 18;
+        var pt = mapper((x + 0.5) / gw, (y + 0.5) / gh);
+        pt.d = dn;
+        sumX += pt.x; sumY += pt.y;
+        if (dist[i] === 0) edge.push(pt);
+        var reps = dn > 0.75 ? 4 : 3;
+        for (var r = 0; r < reps; r++) fill.push(pt);
+      }
+    }
+    buildGlow(m, gw, gh);
+    return {
+      edge: edge, fill: fill, coverage: inside / total, inside: inside,
+      cx: inside ? sumX / inside : W / 2, cy: inside ? sumY / inside : H / 2
+    };
+  }
+
+  /* ---------- 示範人像：全身 → 半身 → 頭部特寫 → 手掌（同一條遮罩管線） ---------- */
+  var POSES = [
+    { head:[0,0.09], neck:[0,0.20], shL:[-0.17,0.23], shR:[0.17,0.23], elL:[-0.30,0.40], elR:[0.30,0.40],
+      wrL:[-0.36,0.57], wrR:[0.36,0.57], hipL:[-0.10,0.52], hipR:[0.10,0.52], knL:[-0.13,0.75], knR:[0.13,0.75],
+      anL:[-0.15,0.98], anR:[0.15,0.98] },
+    { head:[0.02,0.09], neck:[0,0.20], shL:[-0.17,0.23], shR:[0.17,0.23], elL:[-0.31,0.38], elR:[0.34,0.13],
+      wrL:[-0.38,0.54], wrR:[0.42,-0.04], hipL:[-0.10,0.52], hipR:[0.10,0.52], knL:[-0.15,0.74], knR:[0.12,0.75],
+      anL:[-0.20,0.97], anR:[0.14,0.98] },
+    { head:[0,0.10], neck:[0,0.21], shL:[-0.17,0.24], shR:[0.17,0.24], elL:[-0.33,0.10], elR:[0.33,0.10],
+      wrL:[-0.40,-0.07], wrR:[0.40,-0.07], hipL:[-0.10,0.53], hipR:[0.10,0.53], knL:[-0.16,0.75], knR:[0.16,0.75],
+      anL:[-0.24,0.97], anR:[0.24,0.97] }
+  ];
+  var DEMO_BONES = [
+    ['shL','elL',0.085],['elL','wrL',0.07],['shR','elR',0.085],['elR','wrR',0.07],
+    ['hipL','knL',0.095],['knL','anL',0.075],['hipR','knR',0.095],['knR','anR',0.075]
+  ];
+  var demoCanvas = document.createElement('canvas');
+  var demoCtx = demoCanvas.getContext('2d', { willReadFrequently: true });
+
+  function capsule(g, x1, y1, x2, y2, w) {
+    g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+  function drawDemoFigure(g, pose, gw, gh, figH, top) {
+    var cx = gw / 2;
+    function P(p) { return [cx + p[0] * figH, top + p[1] * figH]; }
+    g.beginPath();
+    var pts = [pose.shL, pose.shR, pose.hipR, pose.hipL].map(P);
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < 4; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.closePath(); g.fill();
+    DEMO_BONES.forEach(function (b) {
+      var a = P(pose[b[0]]), c = P(pose[b[1]]);
+      capsule(g, a[0], a[1], c[0], c[1], b[2] * figH);
+    });
+    capsule(g, P(pose.neck)[0], P(pose.neck)[1], P(pose.head)[0], P(pose.head)[1], figH * 0.07);
+    var hc = P(pose.head);
+    g.beginPath(); g.ellipse(hc[0], hc[1], figH * 0.082, figH * 0.095, 0, 0, Math.PI * 2); g.fill();
+  }
+  function drawDemoHead(g, t, gw, gh) {
+    var u = Math.min(gw, gh), cx = gw / 2 + Math.sin(t * 0.8) * u * 0.02;
+    var headCy = gh * 0.36, rx = u * 0.22, ry = u * 0.28;
+    g.beginPath();
+    g.moveTo(cx - u * 0.48, gh);
+    g.quadraticCurveTo(cx - u * 0.46, gh * 0.70, cx - rx * 0.6, gh * 0.64);
+    g.lineTo(cx + rx * 0.6, gh * 0.64);
+    g.quadraticCurveTo(cx + u * 0.46, gh * 0.70, cx + u * 0.48, gh);
+    g.closePath(); g.fill();
+    capsule(g, cx, headCy + ry * 0.65, cx, gh * 0.68, rx * 0.85);
+    g.beginPath(); g.ellipse(cx, headCy, rx, ry, 0, 0, Math.PI * 2); g.fill();
+  }
+  function drawDemoPalm(g, t, gw, gh) {
+    var u = Math.min(gw, gh), cx = gw / 2, cy = gh * 0.58;
+    var sway = Math.sin(t * 1.6) * 0.04;
+    g.save(); g.translate(cx, cy); g.rotate(sway);
+    g.beginPath(); g.ellipse(0, u * 0.06, u * 0.145, u * 0.19, 0, 0, Math.PI * 2); g.fill();
+    capsule(g, 0, u * 0.14, 0, u * 0.36, u * 0.20);
+    var fingers = [
+      { x: -0.18, len: 0.34, tilt: -0.26 }, { x: -0.06, len: 0.43, tilt: -0.08 },
+      { x: 0.06, len: 0.41, tilt: 0.08 },   { x: 0.18, len: 0.31, tilt: 0.26 }
+    ];
+    fingers.forEach(function (f) {
+      var bx = f.x * u, by = -u * 0.08;
+      var mx = bx + Math.sin(f.tilt) * f.len * u * 0.55, my = by - Math.cos(f.tilt) * f.len * u * 0.55;
+      var txp = bx + Math.sin(f.tilt * 1.25) * f.len * u, typ = by - Math.cos(f.tilt * 1.25) * f.len * u;
+      capsule(g, bx, by, mx, my, u * 0.058);
+      capsule(g, mx, my, txp, typ, u * 0.050);
+    });
+    capsule(g, -u * 0.13, u * 0.10, -u * 0.27, -u * 0.02, u * 0.062);
+    capsule(g, -u * 0.27, -u * 0.02, -u * 0.36, -u * 0.16, u * 0.054);
+    g.restore();
+  }
+  function demoAt(t) {
+    var cycle = t % 24, condense, label;
+    if (cycle < 1.2) { condense = 0; label = 'wander'; }
+    else if (cycle < 3.4) { condense = smooth((cycle - 1.2) / 2.2); label = 'full'; }
+    else if (cycle < 8.0) { condense = 1; label = 'full'; }
+    else if (cycle < 12.0) { condense = 1; label = 'half'; }
+    else if (cycle < 16.0) { condense = 1; label = 'head'; }
+    else if (cycle < 20.0) { condense = 1; label = 'palm'; }
+    else if (cycle < 22.4) { condense = 1 - smooth((cycle - 20.0) / 2.4); label = 'palm'; }
+    else { condense = 0; label = 'wander'; }
+    var seg = clamp((cycle - 3.4) / 2.4, 0, 2.999);
+    var idx = Math.floor(seg), frac = smooth((seg - idx - 0.55) / 0.45);
+    var A = POSES[idx % 3], B = POSES[(idx + 1) % 3], pose = {};
+    for (var k in A) pose[k] = [lerp(A[k][0], B[k][0], frac), lerp(A[k][1], B[k][1], frac)];
+    return { pose: pose, condense: condense, label: label };
+  }
+  function buildDemoTargets(d, t) {
+    var gh = clamp(Math.round(GW * H / W), 60, 420);
+    if (demoCanvas.width !== GW || demoCanvas.height !== gh) { demoCanvas.width = GW; demoCanvas.height = gh; }
+    var g = demoCtx;
+    g.globalCompositeOperation = 'copy';
+    g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, GW, gh);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (d.label === 'palm') drawDemoPalm(g, t, GW, gh);
+    else if (d.label === 'head') drawDemoHead(g, t, GW, gh);
+    else if (d.label === 'half') {
+      var figH = gh * 1.55;
+      drawDemoFigure(g, POSES[0], GW, gh, figH, gh * 0.04 - figH * 0.02);
+    } else {
+      var figH2 = gh * 0.82;
+      drawDemoFigure(g, d.pose, GW, gh, figH2, gh / 2 - figH2 * 0.46);
+    }
+    var data = g.getImageData(0, 0, GW, gh).data;
+    var mask = new Uint8Array(GW * gh);
+    for (var i = 0; i < GW * gh; i++) mask[i] = data[i * 4 + 3] > 128 ? 1 : 0;
+    var res = targetsFromMask(mask, GW, gh, function (nx, ny) { return { x: nx * W, y: ny * H }; }, null);
+    targets = res; shapeCoverage = res.coverage;
+    assignTargets();
+  }
+
+  /* ---------- 狀態提示 ---------- */
+  var lastStatus = '', lastStatusAt = 0, errorUntil = 0;
+  function setStatus(text, cls, force) {
+    var now = performance.now();
+    if (now < errorUntil && !force) return;
+    if (text === lastStatus) return;
+    if (!force && now - lastStatusAt < 280) return;
+    lastStatus = text; lastStatusAt = now;
+    statusText.textContent = text;
+    statusEl.className = cls || '';
+  }
+  function setError(text) {
+    errorUntil = performance.now() + 6000;
+    lastStatus = ''; setStatus(text, 'error', true);
+  }
+
+  /* ================================================================
+     WebGL 渲染：柔邊點精靈 shader + additive blending
+     場景 ping-pong FBO 做煙霧拖尾擴散，quarter-res bloom，
+     最後合成深邃漸層背景、暗角與極細 film grain。
+     ================================================================ */
+  var GL = null;
+  function compileShader(type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      if (window.console) console.warn(gl.getShaderInfoLog(sh));
+      return null;
+    }
+    return sh;
+  }
+  function makeProgram(vsSrc, fsSrc) {
+    var vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+    var fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    var uniforms = {}, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (var i = 0; i < n; i++) {
+      var info = gl.getActiveUniform(prog, i);
+      uniforms[info.name] = gl.getUniformLocation(prog, info.name);
+    }
+    return { prog: prog, u: uniforms };
+  }
+  function makeFBO(w, h) {
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    var fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { fb: fb, tex: tex, w: w, h: h };
+  }
+  function freeFBO(f) {
+    if (!f) return;
+    gl.deleteFramebuffer(f.fb); gl.deleteTexture(f.tex);
+  }
+
+  var QUAD_VS = [
+    'attribute vec2 aPos; varying vec2 vUv;',
+    'void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'
+  ].join('\n');
+
+  function initGL() {
+    if (!gl) return false;
+    var fade = makeProgram(QUAD_VS, [
+      'precision mediump float; varying vec2 vUv;',
+      'uniform sampler2D uTex; uniform vec2 uTexel; uniform float uFade;',
+      'void main(){',
+      '  vec4 c = texture2D(uTex, vUv) * 0.52;',
+      '  c += texture2D(uTex, vUv + vec2(uTexel.x, 0.0)) * 0.12;',
+      '  c += texture2D(uTex, vUv - vec2(uTexel.x, 0.0)) * 0.12;',
+      '  c += texture2D(uTex, vUv + vec2(0.0, uTexel.y)) * 0.12;',
+      '  c += texture2D(uTex, vUv - vec2(0.0, uTexel.y)) * 0.12;',
+      '  gl_FragColor = c * uFade;',
+      '}'
+    ].join('\n'));
+    var blur = makeProgram(QUAD_VS, [
+      'precision mediump float; varying vec2 vUv;',
+      'uniform sampler2D uTex; uniform vec2 uDir;',
+      'void main(){',
+      '  vec4 c = texture2D(uTex, vUv) * 0.227;',
+      '  c += texture2D(uTex, vUv + uDir * 1.3846) * 0.316;',
+      '  c += texture2D(uTex, vUv - uDir * 1.3846) * 0.316;',
+      '  c += texture2D(uTex, vUv + uDir * 3.2308) * 0.070;',
+      '  c += texture2D(uTex, vUv - uDir * 3.2308) * 0.070;',
+      '  gl_FragColor = c;',
+      '}'
+    ].join('\n'));
+    var glow = makeProgram([
+      'attribute vec2 aPos; attribute vec2 aUv; varying vec2 vUv;',
+      'void main(){ vUv = aUv; gl_Position = vec4(aPos, 0.0, 1.0); }'
+    ].join('\n'), [
+      'precision mediump float; varying vec2 vUv;',
+      'uniform sampler2D uTex; uniform vec3 uColor; uniform float uAlpha;',
+      'void main(){',
+      '  float a = texture2D(uTex, vUv).a * uAlpha;',
+      '  gl_FragColor = vec4(uColor * a, a);',
+      '}'
+    ].join('\n'));
+    var points = makeProgram([
+      'attribute vec4 aDyn; attribute vec4 aStatic;',
+      'uniform vec2 uRes; uniform float uTime; uniform float uSizeF;',
+      'uniform float uAlphaScale; uniform float uPresence; uniform float uRainbow;',
+      'uniform vec3 uCore; uniform vec3 uMid; uniform vec3 uEdge; uniform vec3 uAccent;',
+      'varying vec4 vColor;',
+      'vec3 hsv2rgb(vec3 c){',
+      '  vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);',
+      '  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);',
+      '}',
+      'void main(){',
+      '  vec2 pos = aDyn.xy; float depth = aDyn.z; float speed = aDyn.w;',
+      '  float seed = aStatic.x; float size = aStatic.y;',
+      '  float alpha = aStatic.z; float role = aStatic.w;',
+      '  gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);',
+      '  float isEdge = step(0.5, role) * step(role, 1.5);',
+      '  float tw = 0.82 + 0.18 * sin(uTime * (1.4 + seed * 2.2) + seed * 43.7);',
+      '  gl_PointSize = size * uSizeF * (0.9 + 0.25 * depth * uPresence) * (1.0 + 0.3 * isEdge);',
+      '  vec3 col = mix(uEdge, uMid, smoothstep(0.0, 0.32, depth));',
+      '  col = mix(col, uCore, smoothstep(0.45, 1.0, depth));',
+      '  if (uRainbow > 0.5) {',
+      '    vec3 rc = hsv2rgb(vec3(fract(seed * 0.85 + depth * 0.3 + uTime * 0.006), 0.5, 1.0));',
+      '    col = mix(rc, vec3(1.0), depth * 0.5);',
+      '  }',
+      '  if (seed > 0.972) col = mix(col, uAccent, 0.85);',
+      '  col = mix(col, vec3(1.0), clamp(speed, 0.0, 1.0) * 0.30);',
+      '  float depthF = mix(1.0, 0.74 + 0.42 * depth, uPresence);',
+      '  float a = alpha * uAlphaScale * tw * depthF;',
+      '  a *= mix(1.0, mix(1.0, 0.65, uPresence), isEdge);',
+      '  float bright = 0.78 + 0.32 * depth * uPresence + speed * 0.5;',
+      '  vColor = vec4(col * bright, a);',
+      '}'
+    ].join('\n'), [
+      'precision mediump float; varying vec4 vColor;',
+      'void main(){',
+      '  vec2 p = gl_PointCoord * 2.0 - 1.0;',
+      '  float d2 = dot(p, p);',
+      '  if (d2 > 1.0) discard;',
+      '  float a = vColor.a * (exp(-d2 * 3.4) + exp(-d2 * 1.1) * 0.32);',
+      '  gl_FragColor = vec4(vColor.rgb * a, a);',
+      '}'
+    ].join('\n'));
+    var comp = makeProgram(QUAD_VS, [
+      'precision highp float; varying vec2 vUv;',
+      'uniform sampler2D uScene; uniform sampler2D uBloom;',
+      'uniform float uTime; uniform float uBgAlpha; uniform vec2 uRes;',
+      'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float noise(vec2 p){',
+      '  vec2 i = floor(p), f = fract(p);',
+      '  vec2 u = f * f * (3.0 - 2.0 * f);',
+      '  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),',
+      '             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);',
+      '}',
+      'void main(){',
+      '  vec2 p = vUv * 2.0 - 1.0;',
+      '  p.x *= uRes.x / uRes.y;',
+      '  float r = length(p * vec2(0.82, 1.0));',
+      '  vec3 bg = mix(vec3(0.045, 0.075, 0.125), vec3(0.008, 0.014, 0.028), smoothstep(0.0, 1.45, r));',
+      '  float neb = noise(vUv * vec2(3.0, 2.2) + vec2(uTime * 0.008, 0.0))',
+      '            * noise(vUv * vec2(6.0, 4.4) - vec2(0.0, uTime * 0.006));',
+      '  bg += vec3(0.05, 0.09, 0.16) * neb * 0.55;',
+      '  vec3 scene = texture2D(uScene, vUv).rgb;',
+      '  vec3 bloom = texture2D(uBloom, vUv).rgb;',
+      '  vec3 glowCol = scene + bloom * 0.45;',
+      '  vec3 toned = vec3(1.0) - exp(-glowCol * 1.02);',
+      '  float lum = clamp(dot(toned, vec3(0.35, 0.45, 0.2)), 0.0, 1.0);',
+      '  vec3 col = bg * (1.0 - lum * 0.55) * uBgAlpha + toned;',
+      '  float vig = 1.0 - 0.42 * smoothstep(0.55, 1.5, r);',
+      '  col *= vig;',
+      '  float grain = hash(gl_FragCoord.xy + fract(uTime) * 371.0) - 0.5;',
+      '  col += grain * 0.028 * (0.35 + 0.65 * uBgAlpha);',
+      '  float alpha = clamp(uBgAlpha + lum + (1.0 - vig) * 0.5 * (1.0 - uBgAlpha), 0.0, 1.0);',
+      '  gl_FragColor = vec4(max(col, vec3(0.0)), alpha);',
+      '}'
+    ].join('\n'));
+    if (!fade || !blur || !glow || !points || !comp) return false;
+
+    var quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var glowBuf = gl.createBuffer();
+    var dynGlBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, dynGlBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, dynBuf.byteLength, gl.DYNAMIC_DRAW);
+    var staticGlBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, staticGlBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, staticBuf, gl.STATIC_DRAW);
+    var glowTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, glowTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    GL = {
+      fade: fade, blur: blur, glow: glow, points: points, comp: comp,
+      quadBuf: quadBuf, glowBuf: glowBuf, dynBuf: dynGlBuf, staticBuf: staticGlBuf,
+      glowTex: glowTex, sceneA: null, sceneB: null, bloomA: null, bloomB: null
+    };
+    resizeGL();
+    return true;
+  }
+
+  function resizeGL() {
+    if (!GL) return;
+    var sw = Math.max(2, Math.round(canvas.width * renderScale));
+    var sh = Math.max(2, Math.round(canvas.height * renderScale));
+    if (GL.sceneA && GL.sceneA.w === sw && GL.sceneA.h === sh) return;
+    freeFBO(GL.sceneA); freeFBO(GL.sceneB); freeFBO(GL.bloomA); freeFBO(GL.bloomB);
+    GL.sceneA = makeFBO(sw, sh);
+    GL.sceneB = makeFBO(sw, sh);
+    GL.bloomA = makeFBO(Math.max(2, sw >> 2), Math.max(2, sh >> 2));
+    GL.bloomB = makeFBO(Math.max(2, sw >> 2), Math.max(2, sh >> 2));
+  }
+
+  function drawQuad(prog) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.quadBuf);
+    var loc = gl.getAttribLocation(prog.prog, 'aPos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(loc);
+  }
+
+  function compositeOnly(t) {
+    if (!GL || !GL.sceneA) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(GL.comp.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, GL.sceneA.tex);
+    gl.uniform1i(GL.comp.u.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, GL.bloomB.tex);
+    gl.uniform1i(GL.comp.u.uBloom, 1);
+    gl.uniform1f(GL.comp.u.uTime, t);
+    var showCam = settings.showCam && mode === 'camera';
+    gl.uniform1f(GL.comp.u.uBgAlpha, showCam ? 0 : 1);
+    gl.uniform2f(GL.comp.u.uRes, canvas.width, canvas.height);
+    drawQuad(GL.comp);
+    gl.disable(gl.BLEND);
+  }
+
+  function renderGL(t, dtMs) {
+    if (!GL) return;
+    var pal = PALETTES[settings.theme];
+    var sizeF = clamp(Math.sqrt(W * H) / 960, 0.6, 1.15) * DPR * renderScale;
+    var alphaScale = clamp(0.026 * W * H / (activeCount * Math.pow(clamp(Math.sqrt(W * H) / 960, 0.6, 1.15), 2)), 0.55, 2.2)
+      * lerp(0.55, 1.0, presence);
+
+    /* 1) 拖尾：上一幀擴散 + 淡出（凝聚時收得快不糊造型，游移時絲縷綿長） */
+    var fadeMul = Math.pow(lerp(0.70, 0.22, presence), clamp(dtMs / 16.7, 0.4, 3));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, GL.sceneB.fb);
+    gl.viewport(0, 0, GL.sceneB.w, GL.sceneB.h);
+    gl.disable(gl.BLEND);
+    gl.useProgram(GL.fade.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, GL.sceneA.tex);
+    gl.uniform1i(GL.fade.u.uTex, 0);
+    gl.uniform2f(GL.fade.u.uTexel, 1 / GL.sceneB.w, 1 / GL.sceneB.h);
+    gl.uniform1f(GL.fade.u.uFade, fadeMul);
+    drawQuad(GL.fade);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+
+    /* 2) 雲霧底光 */
+    if (presence > 0.02 && glowReady) {
+      if (glowDirty) {
+        gl.bindTexture(gl.TEXTURE_2D, GL.glowTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glowCanvas);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        glowDirty = false;
+      }
+      var rect = coverRect();
+      var x0 = rect.x / W * 2 - 1, x1 = (rect.x + rect.w) / W * 2 - 1;
+      var yTop = 1 - rect.y / H * 2, yBot = 1 - (rect.y + rect.h) / H * 2;
+      var uL = rect.mirror ? 1 : 0, uR = rect.mirror ? 0 : 1;
+      var verts = new Float32Array([
+        x0, yBot, uL, 0,  x1, yBot, uR, 0,  x0, yTop, uL, 1,  x1, yTop, uR, 1
+      ]);
+      gl.useProgram(GL.glow.prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, GL.glowBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+      var gp = gl.getAttribLocation(GL.glow.prog, 'aPos');
+      var gu = gl.getAttribLocation(GL.glow.prog, 'aUv');
+      gl.enableVertexAttribArray(gp); gl.enableVertexAttribArray(gu);
+      gl.vertexAttribPointer(gp, 2, gl.FLOAT, false, 16, 0);
+      gl.vertexAttribPointer(gu, 2, gl.FLOAT, false, 16, 8);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, GL.glowTex);
+      gl.uniform1i(GL.glow.u.uTex, 0);
+      gl.uniform3fv(GL.glow.u.uColor, pal.mid);
+      gl.uniform1f(GL.glow.u.uAlpha, 0.026 * presence);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disableVertexAttribArray(gp); gl.disableVertexAttribArray(gu);
+    }
+
+    /* 3) 粒子點精靈 */
+    gl.useProgram(GL.points.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.dynBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, dynBuf.subarray(0, activeCount * 4));
+    var dLoc = gl.getAttribLocation(GL.points.prog, 'aDyn');
+    gl.enableVertexAttribArray(dLoc);
+    gl.vertexAttribPointer(dLoc, 4, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.staticBuf);
+    var sLoc = gl.getAttribLocation(GL.points.prog, 'aStatic');
+    gl.enableVertexAttribArray(sLoc);
+    gl.vertexAttribPointer(sLoc, 4, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(GL.points.u.uRes, W, H);
+    gl.uniform1f(GL.points.u.uTime, t);
+    gl.uniform1f(GL.points.u.uSizeF, sizeF);
+    gl.uniform1f(GL.points.u.uAlphaScale, alphaScale);
+    gl.uniform1f(GL.points.u.uPresence, presence);
+    gl.uniform1f(GL.points.u.uRainbow, pal.rainbow);
+    gl.uniform3fv(GL.points.u.uCore, pal.core);
+    gl.uniform3fv(GL.points.u.uMid, pal.mid);
+    gl.uniform3fv(GL.points.u.uEdge, pal.edge);
+    gl.uniform3fv(GL.points.u.uAccent, pal.accent);
+    gl.drawArrays(gl.POINTS, 0, activeCount);
+    gl.disableVertexAttribArray(dLoc); gl.disableVertexAttribArray(sLoc);
+    gl.disable(gl.BLEND);
+
+    var tmp = GL.sceneA; GL.sceneA = GL.sceneB; GL.sceneB = tmp;
+
+    /* 4) Bloom：quarter-res 雙向高斯模糊 */
+    gl.useProgram(GL.blur.prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, GL.bloomA.fb);
+    gl.viewport(0, 0, GL.bloomA.w, GL.bloomA.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, GL.sceneA.tex);
+    gl.uniform1i(GL.blur.u.uTex, 0);
+    gl.uniform2f(GL.blur.u.uDir, 1 / GL.bloomA.w, 0);
+    drawQuad(GL.blur);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, GL.bloomB.fb);
+    gl.viewport(0, 0, GL.bloomB.w, GL.bloomB.h);
+    gl.bindTexture(gl.TEXTURE_2D, GL.bloomA.tex);
+    gl.uniform2f(GL.blur.u.uDir, 0, 1 / GL.bloomB.h);
+    drawQuad(GL.blur);
+
+    /* 5) 合成：背景漸層 + 星雲微光 + tonemap + 暗角 + grain */
+    compositeOnly(t);
+  }
+
+  function coverRect() {
+    if (mode === 'camera' && video.videoWidth) {
+      var vw = video.videoWidth, vh = video.videoHeight;
+      var scale = Math.max(W / vw, H / vh);
+      var dw = vw * scale, dh = vh * scale;
+      return { x: (W - dw) / 2, y: (H - dh) / 2, w: dw, h: dh, mirror: settings.mirror };
+    }
+    return { x: 0, y: 0, w: W, h: H, mirror: false };
+  }
+
+  /* Canvas 2D fallback 渲染（WebGL 不支援時） */
+  function render2D(t, dtMs) {
+    var ctx = ctx2d;
+    ctx.globalCompositeOperation = 'destination-out';
+    var fadeA = 1 - Math.pow(1 - (0.30 + 0.44 * presence), clamp(dtMs / 16.7, 0.4, 3));
+    ctx.fillStyle = 'rgba(0,0,0,' + fadeA.toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    if (presence > 0.02 && glowReady) {
+      var rect = coverRect();
+      ctx.globalAlpha = 0.035 * presence;
+      ctx.imageSmoothingEnabled = true;
+      if (rect.mirror) {
+        ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
+        ctx.drawImage(glowCanvas, W - rect.x - rect.w, rect.y, rect.w, rect.h);
+        ctx.restore();
+      } else ctx.drawImage(glowCanvas, rect.x, rect.y, rect.w, rect.h);
+      ctx.globalAlpha = 1;
+    }
+    var sizeF = clamp(Math.sqrt(W * H) / 960, 0.6, 1.15);
+    var n = sprites.length;
+    for (var i = 0; i < activeCount; i++) {
+      var tw = 0.82 + 0.18 * Math.sin(t * (1.4 + pSeed[i] * 2.2) + pSeed[i] * 43.7);
+      var s = staticBuf[i * 4 + 1] * sizeF * 2.1 * tw;
+      var depthF = lerp(1, 0.48 + 0.78 * tDepth[i], presence);
+      ctx.globalAlpha = clamp(staticBuf[i * 4 + 2] * 1.5 * tw * depthF, 0, 1);
+      ctx.drawImage(sprites[(i * 7) % n], px[i] - s / 2, py[i] - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------- 物理步進 ---------- */
+  var bucketCos = new Float32Array(16), bucketSin = new Float32Array(16);
+  function stepPhysics(t, dtMs, now) {
+    updateFlow(t);
+    /* 低幀率時切子步進，模擬時間跟上真實時間，凝聚不拖泥帶水 */
+    var stepTotal = clamp(dtMs / 16.7, 0.4, 8);
+    var nSub = Math.ceil(stepTotal / 1.4);
+    var step = stepTotal / nSub;
+    var cx = W / 2, cy = H / 2;
+    var nebR = Math.min(W, H) * 0.46 * (1 + 0.04 * Math.sin(t * 0.5));
+    var nebSX = nebR * (W > H ? 1.3 : 0.85), nebSY = nebR;
+    for (var b = 0; b < 16; b++) {
+      var ang = t * 0.03 * (1.35 - (b / 15) * 0.75);
+      bucketCos[b] = Math.cos(ang); bucketSin[b] = Math.sin(ang);
+    }
+    var transT = clamp((now - transitionAt) / 800, 0, 1);
+    var springScale = 0.35 + 0.65 * smooth(transT);
+    var kSpring = 0.11 * settings.strength * springScale;
+    var flowBase = 0.055 * settings.flow * (1 + (1 - transT) * 1.6);
+    var dampW = Math.pow(0.905, step), dampC = Math.pow(0.72, step);
+    var breath = 1 + 0.009 * Math.sin(t * 0.85);
+    var tcx = targets ? targets.cx : cx, tcy = targets ? targets.cy : cy;
+    var fw1 = FW - 1, fh1 = FH - 1;
+    var invW = 1 / W, invH = 1 / H;
+
+    for (var sub = 0; sub < nSub; sub++)
+    for (var i = 0; i < activeCount; i++) {
+      var x = px[i], y = py[i];
+      /* 每顆粒子有自己的凝聚延遲：先後如煙聚散，而非整團同時切換 */
+      var pi = clamp((presence - pDelay[i] * 0.22) / 0.78, 0, 1);
+      pi = pi * pi * (3 - 2 * pi);
+
+      /* curl 流場取樣（雙線性） */
+      var gx = clamp(x * invW, 0, 1) * fw1, gy = clamp(y * invH, 0, 1) * fh1;
+      var gx0 = gx | 0, gy0 = gy | 0;
+      var gx1 = gx0 < fw1 ? gx0 + 1 : gx0, gy1 = gy0 < fh1 ? gy0 + 1 : gy0;
+      var fxr = gx - gx0, fyr = gy - gy0;
+      var i00 = (gy0 * FW + gx0) * 2, i10 = (gy0 * FW + gx1) * 2;
+      var i01 = (gy1 * FW + gx0) * 2, i11 = (gy1 * FW + gx1) * 2;
+      var flowX = lerp(lerp(flowField[i00], flowField[i10], fxr), lerp(flowField[i01], flowField[i11], fxr), fyr);
+      var flowY = lerp(lerp(flowField[i00 + 1], flowField[i10 + 1], fxr), lerp(flowField[i01 + 1], flowField[i11 + 1], fxr), fyr);
+      var role = pRole[i];
+      var flowAmp = flowBase * (role === 1 ? 1.5 : role === 2 ? 2.2 : 1)
+        * lerp(1, role === 0 ? 0.16 : 0.55, pi);
+
+      /* 星雲錨點（差速旋轉） */
+      var bc = bucketCos[pBucket[i]], bs = bucketSin[pBucket[i]];
+      var wax = cx + (pAnchorX[i] * bc - pAnchorY[i] * bs) * nebSX;
+      var way = cy + (pAnchorX[i] * bs + pAnchorY[i] * bc) * nebSY;
+
+      /* 凝聚目標（呼吸脈動 + 邊緣逸散散布） */
+      var spread = lerp(pSpreadW[i], pSpreadC[i], pi);
+      var tgx = tcx + (tx[i] + pJitX[i] * spread - tcx) * breath;
+      var tgy = tcy + (ty[i] + pJitY[i] * spread - tcy) * breath;
+
+      var ax = flowX * flowAmp + (wax - x) * 0.0022 * (1 - pi) + (tgx - x) * kSpring * pi;
+      var ay = flowY * flowAmp + (way - y) * 0.0022 * (1 - pi) + (tgy - y) * kSpring * pi;
+      var damp = lerp(dampW, dampC, pi);
+      var nvx = (vx[i] + ax * step) * damp;
+      var nvy = (vy[i] + ay * step) * damp;
+      x += nvx * step; y += nvy * step;
+      if (x < -40) x = W + 40; else if (x > W + 40) x = -40;
+      if (y < -40) y = H + 40; else if (y > H + 40) y = -40;
+      px[i] = x; py[i] = y; vx[i] = nvx; vy[i] = nvy;
+
+      var o = i * 4;
+      dynBuf[o] = x; dynBuf[o + 1] = y; dynBuf[o + 2] = tDepth[i];
+      dynBuf[o + 3] = clamp((nvx * nvx + nvy * nvy) * 0.08, 0, 1);
+    }
+  }
+
+  /* ---------- 主迴圈 ---------- */
+  var startT = performance.now() - 3000;   // 開場直接凝聚成全身人形
+  var lastT = performance.now(), lastDemoBuild = 0;
+  var lastDemoLabel = '', prevPresenceGoal = 0;
+  var fpsAcc = 0, fpsN = 0, fpsTimer = 0;
+  var minCount = gl ? 6000 : 3000;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(160, now - lastT); lastT = now;
+    var t = (now - startT) / 1000;
+
+    /* 效能自動降級：先降粒子數，再降場景解析度；順暢時逐步恢復 */
+    fpsAcc += dt; fpsN++; fpsTimer += dt;
+    if (fpsTimer > 1500) {
+      var avg = fpsAcc / Math.max(1, fpsN);
+      if (avg > 27) {
+        if (activeCount > minCount) activeCount = Math.max(minCount, Math.round(activeCount * 0.72));
+        else if (gl && renderScale > 0.6) { renderScale = Math.max(0.6, renderScale - 0.15); resizeGL(); }
+      } else if (avg < 17.5) {
+        if (activeCount < settings.count) activeCount = Math.min(settings.count, Math.round(activeCount * 1.18));
+        else if (gl && renderScale < 1) { renderScale = Math.min(1, renderScale + 0.15); resizeGL(); }
+      }
+      fpsAcc = 0; fpsN = 0; fpsTimer = 0;
+    }
+
+    if (mode === 'preview') {
+      var d = demoAt(t);
+      presenceGoal = d.condense;
+      if (d.label !== lastDemoLabel) {
+        if (lastDemoLabel && lastDemoLabel !== 'wander' && d.label !== 'wander' && d.condense > 0.5) {
+          scatterPulse(now);
+        }
+        lastDemoLabel = d.label;
+      }
+      if (now - lastDemoBuild > 90) { buildDemoTargets(d, t); lastDemoBuild = now; }
+      if (d.condense > 0.55) {
+        setStatus(d.label === 'palm' ? '預覽：分子雲凝聚成手掌與五指'
+          : d.label === 'head' ? '預覽：分子雲凝聚成頭部特寫'
+          : d.label === 'half' ? '預覽：分子雲凝聚成半身人像'
+          : '預覽：分子雲凝聚成全身人形', 'condense');
+      } else if (d.condense > 0.08) setStatus('預覽：分子正在凝聚…', '');
+      else setStatus('預覽：分子游移漂浮中', '');
+    } else {
+      if (maskDirty && now - lastBuildAt > 70) rebuildCamTargets(now);
+      var fresh = now - lastShapeAt < 1100;
+      presenceGoal = fresh ? 1 : 0;
+      if (!camReady) setStatus('正在啟動鏡頭…', '');
+      else if (fresh && now - handFreshAt < 1100) setStatus('偵測到手掌，分子雲凝聚中', 'condense');
+      else if (fresh) setStatus('凝聚人像中', 'condense');
+      else setStatus('游移中 — 站到鏡頭前，或把手掌伸向鏡頭', '');
+    }
+    prevPresenceGoal = presenceGoal;
+    /* 優雅緩動：凝聚約 1.2 秒、散開更慢，像煙霧聚散 */
+    var tau = presenceGoal > presence ? 300 : 620;
+    presence += (presenceGoal - presence) * Math.min(1, dt / tau);
+    if (Math.abs(presenceGoal - presence) < 0.001) presence = presenceGoal;
+
+    stepPhysics(t, dt, now);
+    if (gl && GL) renderGL(t, dt);
+    else if (ctx2d) render2D(t, dt);
+  }
+
+  /* ---------- 鏡頭與人像辨識（剪影 + 手掌 + 姿態備援） ---------- */
+  var camReady = false, stream = null, camLoopOn = false;
+  var segModel = null, poseModel = null, handsModel = null, modelsFailed = false;
+  var processing = false, sendIdx = 0;
+  var maskCanvas = document.createElement('canvas');
+  var maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+  var handCanvas = document.createElement('canvas');
+  var handCtx = handCanvas.getContext('2d', { willReadFrequently: true });
+  var poseLandmarks = null;
+
+  function videoMap(nx, ny) {
+    var vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+    var scale = Math.max(W / vw, H / vh);
+    var ox = (W - vw * scale) / 2, oy = (H - vh * scale) / 2;
+    var x = settings.mirror ? 1 - nx : nx;
+    return { x: ox + x * vw * scale, y: oy + ny * vh * scale };
+  }
+
+  /* 合併剪影與手掌遮罩並產生填滿目標。
+     全身、半身、只有頭、手掌局部都接受：覆蓋率門檻放得很寬，不因局部就散開。 */
+  function rebuildCamTargets(now) {
+    maskDirty = false; lastBuildAt = now;
+    var total = GW * GH, union = new Uint8Array(total), i;
+    for (i = 0; i < total; i++) union[i] = humanFloat[i] > 0.45 ? 1 : 0;
+    var res = targetsFromMask(union, GW, GH, videoMap, handMask);
+    if (res.coverage >= 0.0012 && res.coverage <= 0.985 && res.fill.length > 25) {
+      targets = res; shapeCoverage = res.coverage; lastShapeAt = now;
+      assignTargets();
+    } else if (poseLandmarks && now - poseFreshAt < 1100) {
+      var bones = bonePoints(0.05).concat(bonePoints(0.022));
+      if (bones.length > 30) {
+        var sx = 0, sy = 0;
+        bones.forEach(function (b) { b.d = 0.6; sx += b.x; sy += b.y; });
+        targets = { edge: bones, fill: bones, coverage: res.coverage, cx: sx / bones.length, cy: sy / bones.length };
+        shapeCoverage = res.coverage; lastShapeAt = now;
+        assignTargets();
+      }
+    } else {
+      shapeCoverage = res.coverage;
+    }
+  }
+
+  function onSegResults(res) {
+    if (!res.segmentationMask || mode !== 'camera') return;
+    ensureGrid(video.videoWidth || 1280, video.videoHeight || 720);
+    if (maskCanvas.width !== GW || maskCanvas.height !== GH) { maskCanvas.width = GW; maskCanvas.height = GH; }
+    maskCtx.globalCompositeOperation = 'copy';
+    maskCtx.drawImage(res.segmentationMask, 0, 0, GW, GH);
+    var data;
+    try { data = maskCtx.getImageData(0, 0, GW, GH).data; } catch (e) { return; }
+    var alphaLow = 0, total = GW * GH, i;
+    for (i = 3; i < data.length; i += 16) if (data[i] < 128) alphaLow++;
+    var useAlpha = alphaLow > total / 4 * 0.02;
+    for (i = 0; i < total; i++) {
+      var j = i * 4;
+      var v = useAlpha ? data[j + 3] : (data[j] + data[j + 1] + data[j + 2]) / 3;
+      var target = v > 100 ? 1 : 0;
+      humanFloat[i] += (target - humanFloat[i]) * 0.6;
+    }
+    maskDirty = true;
+  }
+
+  var POSE_BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[0,11],[0,12]];
+  function lmVisible(lm, i) {
+    return lm[i] && (lm[i].visibility == null || lm[i].visibility > 0.45);
+  }
+  function onPoseResults(res) {
+    if (mode !== 'camera') return;
+    var lm = res.poseLandmarks;
+    if (lm && lm.length > 28) {
+      var headShoulders = lmVisible(lm, 0) && lmVisible(lm, 11) && lmVisible(lm, 12);
+      var vis = 0;
+      [11, 12, 23, 24].forEach(function (i) { vis += (lm[i].visibility == null ? 1 : lm[i].visibility); });
+      if (headShoulders || vis > 1.6) { poseLandmarks = lm; poseFreshAt = performance.now(); maskDirty = true; return; }
+    }
+    poseLandmarks = null;
+  }
+  function bonePoints(thick) {
+    var pts = [];
+    if (!poseLandmarks) return pts;
+    var unit = Math.min(W, H), seed = 777;
+    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    POSE_BONES.forEach(function (b) {
+      if (!lmVisible(poseLandmarks, b[0]) || !lmVisible(poseLandmarks, b[1])) return;
+      var a = poseLandmarks[b[0]], c = poseLandmarks[b[1]];
+      var pa = videoMap(a.x, a.y), pc = videoMap(c.x, c.y);
+      var steps = Math.max(8, Math.round(Math.hypot(pc.x - pa.x, pc.y - pa.y) / 5));
+      for (var s = 0; s < steps; s++) {
+        var u = s / steps, off = (rnd() + rnd() - 1) * thick * unit;
+        var dx = pc.x - pa.x, dy = pc.y - pa.y, len = Math.hypot(dx, dy) || 1;
+        pts.push({ x: lerp(pa.x, pc.x, u) + (-dy / len) * off, y: lerp(pa.y, pc.y, u) + (dx / len) * off });
+      }
+    });
+    var nose = poseLandmarks[0], ls = poseLandmarks[11], rs = poseLandmarks[12];
+    if (nose && ls && rs) {
+      var pc2 = videoMap(nose.x, nose.y);
+      var r = Math.max(16, Math.abs(videoMap(ls.x, ls.y).x - videoMap(rs.x, rs.y).x) * 0.36);
+      for (var k = 0; k < 160; k++) {
+        var a2 = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * r;
+        pts.push({ x: pc2.x + Math.cos(a2) * rr, y: pc2.y + Math.sin(a2) * rr * 1.15 });
+      }
+    }
+    return pts;
+  }
+
+  /* 手掌：21 點骨架 → 掌面多邊形 + 五指粗線，柵格化進 handMask（填滿用） */
+  var HAND_CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
+  ];
+  function onHandsResults(res) {
+    if (mode !== 'camera') return;
+    var hands = res.multiHandLandmarks;
+    ensureGrid(video.videoWidth || 1280, video.videoHeight || 720);
+    handMask.fill(0);
+    if (!hands || !hands.length) { maskDirty = true; return; }
+    handFreshAt = performance.now();
+    if (handCanvas.width !== GW || handCanvas.height !== GH) { handCanvas.width = GW; handCanvas.height = GH; }
+    var g = handCtx;
+    g.globalCompositeOperation = 'copy';
+    g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, GW, GH);
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
+    hands.forEach(function (lm) {
+      if (!lm || lm.length < 21) return;
+      function G(p) { return [p.x * GW, p.y * GH]; }
+      var palmScale = Math.hypot((lm[9].x - lm[0].x) * GW, (lm[9].y - lm[0].y) * GH) || 20;
+      var palmIdx = [0, 1, 2, 5, 9, 13, 17];
+      g.beginPath();
+      palmIdx.forEach(function (idx, n) {
+        var p = G(lm[idx]);
+        if (n === 0) g.moveTo(p[0], p[1]); else g.lineTo(p[0], p[1]);
+      });
+      g.closePath(); g.fill();
+      HAND_CONNECTIONS.forEach(function (c) {
+        var a = G(lm[c[0]]), b = G(lm[c[1]]);
+        var isFinger = c[0] >= 5 || c[1] >= 5;
+        capsule(g, a[0], a[1], b[0], b[1], palmScale * (isFinger ? 0.21 : 0.34));
+      });
+    });
+    var data;
+    try { data = g.getImageData(0, 0, GW, GH).data; } catch (e) { return; }
+    for (var i = 0; i < GW * GH; i++) handMask[i] = data[i * 4 + 3] > 100 ? 1 : 0;
+    maskDirty = true;
+  }
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  var CDN_SEG = 'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/';
+  var CDN_POSE = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/';
+  var CDN_HANDS = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
+  function loadModels() {
+    var jobs = [];
+    if (!window.SelfieSegmentation) jobs.push(loadScript(CDN_SEG + 'selfie_segmentation.js'));
+    if (!window.Pose) jobs.push(loadScript(CDN_POSE + 'pose.js'));
+    if (!window.Hands) jobs.push(loadScript(CDN_HANDS + 'hands.js'));
+    return Promise.all(jobs).then(function () {
+      try {
+        if (!segModel && window.SelfieSegmentation) {
+          segModel = new window.SelfieSegmentation({ locateFile: function (f) { return CDN_SEG + f; } });
+          segModel.setOptions({ modelSelection: 1 });
+          segModel.onResults(onSegResults);
+        }
+      } catch (e) { segModel = null; }
+      try {
+        if (!poseModel && window.Pose) {
+          poseModel = new window.Pose({ locateFile: function (f) { return CDN_POSE + f; } });
+          poseModel.setOptions({ modelComplexity: 0, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+          poseModel.onResults(onPoseResults);
+        }
+      } catch (e) { poseModel = null; }
+      try {
+        if (!handsModel && window.Hands) {
+          handsModel = new window.Hands({ locateFile: function (f) { return CDN_HANDS + f; } });
+          handsModel.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+          handsModel.onResults(onHandsResults);
+        }
+      } catch (e) { handsModel = null; }
+      if (!segModel && !poseModel && !handsModel) throw new Error('models unavailable');
+    });
+  }
+
+  function camLoop() {
+    if (!camLoopOn) return;
+    requestAnimationFrame(camLoop);
+    if (processing || video.readyState < 2) return;
+    var order = [segModel, handsModel, segModel, poseModel];
+    var model = null;
+    for (var k = 0; k < 4; k++) {
+      var cand = order[(sendIdx + k) % 4];
+      if (cand) { model = cand; sendIdx = (sendIdx + k + 1) % 4; break; }
+    }
+    if (!model) return;
+    processing = true;
+    model.send({ image: video }).then(function () { processing = false; },
+      function () { processing = false; });
+  }
+
+  var camBtn = document.getElementById('camBtn');
+  function stopCamera() {
+    camLoopOn = false; camReady = false; mode = 'preview';
+    poseLandmarks = null;
+    humanFloat.fill(0); handMask.fill(0);
+    if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
+    video.srcObject = null; video.style.display = 'none'; dimEl.style.opacity = 0;
+    camBtn.textContent = '開啟鏡頭'; camBtn.classList.remove('on');
+    startT = performance.now() - 3000;
+    lastDemoBuild = 0; lastDemoLabel = '';
+  }
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setError('此瀏覽器不支援鏡頭，請改用 Chrome／Safari 最新版');
+      return;
+    }
+    camBtn.textContent = '啟動中…'; camBtn.disabled = true;
+    mode = 'camera'; camReady = false;
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (s) {
+      stream = s;
+      video.srcObject = stream;
+      video.classList.toggle('mirror', settings.mirror);
+      applyCamVisibility();
+      return video.play();
+    }).then(function () {
+      camReady = true; camLoopOn = true;
+      camBtn.disabled = false;
+      camBtn.textContent = '關閉鏡頭'; camBtn.classList.add('on');
+      if (video.videoWidth) ensureGrid(video.videoWidth, video.videoHeight);
+      camLoop();
+      loadModels().catch(function () {
+        modelsFailed = true;
+        setError('人像辨識模型載入失敗，請確認網路後重新開啟鏡頭');
+      });
+    }).catch(function (err) {
+      camBtn.disabled = false;
+      stopCamera();
+      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        setError('鏡頭權限被拒絕 — 請在瀏覽器設定允許使用鏡頭後再試');
+      } else if (err && err.name === 'NotFoundError') {
+        setError('找不到鏡頭裝置');
+      } else {
+        setError('鏡頭啟動失敗，請確認裝置後再試');
+      }
+    });
+  }
+  camBtn.addEventListener('click', function () {
+    errorUntil = 0; lastStatus = '';
+    if (mode === 'camera') stopCamera(); else startCamera();
+  });
+
+  /* ---------- 控制項 ---------- */
+  var countInput = document.getElementById('count');
+  countInput.min = gl ? (isMobile ? 6000 : 8000) : 3000;
+  countInput.max = gl ? (isMobile ? 30000 : 50000) : 14000;
+  countInput.step = 1000;
+
+  function bindRange(id, outId, get, set, fmt) {
+    var el = document.getElementById(id), out = document.getElementById(outId);
+    el.value = get(); out.textContent = fmt(get());
+    el.addEventListener('input', function () {
+      set(parseFloat(el.value)); out.textContent = fmt(parseFloat(el.value));
+    });
+  }
+  bindRange('count', 'countOut',
+    function () { return settings.count; },
+    function (v) { settings.count = v; activeCount = v; assignTargets(); },
+    function (v) { return v.toLocaleString() + ' 顆'; });
+  bindRange('strength', 'strengthOut',
+    function () { return settings.strength * 100; },
+    function (v) { settings.strength = v / 100; },
+    function (v) { return Math.round(v) + '%'; });
+  bindRange('flow', 'flowOut',
+    function () { return settings.flow * 100; },
+    function (v) { settings.flow = v / 100; },
+    function (v) { return Math.round(v) + '%'; });
+  bindRange('dimRange', 'dimOut',
+    function () { return settings.dim * 100; },
+    function (v) { settings.dim = v / 100; applyCamVisibility(); },
+    function (v) { return Math.round(v) + '%'; });
+
+  document.getElementById('theme').addEventListener('change', function (e) {
+    settings.theme = e.target.value; makeSprites();
+    lastDemoBuild = 0; maskDirty = true;
+  });
+
+  var showCamBtn = document.getElementById('showCam');
+  function applyCamVisibility() {
+    var show = settings.showCam && mode === 'camera';
+    video.style.display = show ? 'block' : 'none';
+    dimEl.style.opacity = show ? settings.dim : 0;
+  }
+  showCamBtn.addEventListener('click', function () {
+    settings.showCam = !settings.showCam;
+    showCamBtn.setAttribute('aria-pressed', String(settings.showCam));
+    applyCamVisibility();
+  });
+  var mirrorBtn = document.getElementById('mirrorBtn');
+  mirrorBtn.addEventListener('click', function () {
+    settings.mirror = !settings.mirror;
+    mirrorBtn.setAttribute('aria-pressed', String(settings.mirror));
+    video.classList.toggle('mirror', settings.mirror);
+    maskDirty = true;
+  });
+
+  var panel = document.getElementById('panel');
+  var panelBtn = document.getElementById('panelBtn');
+  panelBtn.addEventListener('click', function () {
+    var open = panel.classList.toggle('open');
+    panelBtn.setAttribute('aria-expanded', String(open));
+  });
+
+  document.getElementById('fsBtn').addEventListener('click', function () {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
+    else if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(function () {
+        setError('此環境不支援全螢幕');
+      });
+    }
+  });
+
+  document.getElementById('shotBtn').addEventListener('click', function () {
+    var out = document.createElement('canvas');
+    out.width = canvas.width; out.height = canvas.height;
+    var g = out.getContext('2d');
+    var grad = g.createRadialGradient(out.width / 2, out.height * 0.38, 0, out.width / 2, out.height * 0.5, Math.max(out.width, out.height) * 0.75);
+    grad.addColorStop(0, '#101a29'); grad.addColorStop(0.55, '#070b13'); grad.addColorStop(1, '#03050a');
+    g.fillStyle = grad; g.fillRect(0, 0, out.width, out.height);
+    if (settings.showCam && mode === 'camera' && video.videoWidth) {
+      var vw = video.videoWidth, vh = video.videoHeight;
+      var scale = Math.max(out.width / vw, out.height / vh);
+      var dw = vw * scale, dh = vh * scale;
+      g.save();
+      if (settings.mirror) { g.translate(out.width, 0); g.scale(-1, 1); }
+      g.drawImage(video, (out.width - dw) / 2, (out.height - dh) / 2, dw, dh);
+      g.restore();
+      g.fillStyle = 'rgba(4,7,13,' + settings.dim + ')';
+      g.fillRect(0, 0, out.width, out.height);
+    }
+    /* WebGL 未保留 drawing buffer：擷取前同步重繪合成幀 */
+    if (gl && GL) compositeOnly((performance.now() - startT) / 1000);
+    g.globalCompositeOperation = 'lighter';
+    g.drawImage(canvas, 0, 0);
+    out.toBlob(function (blob) {
+      if (!blob) return;
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '分子凝聚特效.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    }, 'image/png');
+  });
+
+  /* ---------- 尺寸與啟動 ---------- */
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    if (ctx2d) ctx2d.setTransform(DPR, 0, 0, DPR, 0, 0);
+    resizeFlow();
+    if (GL) resizeGL();
+    lastDemoBuild = 0; maskDirty = true;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  scatterInitial();
+  buildDemoTargets(demoAt(3), 3);
+  for (var ii = 0; ii < MAX; ii++) {
+    px[ii] = lerp(px[ii], tx[ii], 0.55) + (Math.random() - 0.5) * 26;
+    py[ii] = lerp(py[ii], ty[ii], 0.55) + (Math.random() - 0.5) * 26;
+  }
+
+  if (gl) {
+    if (!initGL()) {
+      /* shader 編譯失敗等極端情況：提示但保留頁面 */
+      setError('WebGL 初始化失敗，請更新瀏覽器後再試');
+    }
+    canvas.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      GL = null;
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      initGL();
+    });
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
