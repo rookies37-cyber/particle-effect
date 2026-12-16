@@ -191,7 +191,7 @@
     <button id="mirrorBtn" type="button" aria-pressed="true">鏡像</button>
   </div>
   <p class="note">
-    開啟鏡頭站到畫面裡，分子會像一團會呼吸的雲霧填滿你的人像、凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。
+    開啟鏡頭站到畫面裡，分子會填滿你的人像並安定凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。
   </p>
 </section>
 
@@ -230,9 +230,9 @@
   var ctx2d = gl ? null : canvas.getContext('2d');
 
   var settings = {
-    count: gl ? (isMobile ? 20000 : 36000) : 10000,
-    strength: 1.0,
-    flow: reducedMotion ? 0.45 : 1.0,
+    count: gl ? (isMobile ? 20000 : 44000) : 10000,
+    strength: 1.35,
+    flow: reducedMotion ? 0.30 : 0.55,
     theme: 'white',
     showCam: false,
     dim: 0.80,
@@ -296,6 +296,8 @@
   var pJitX = new Float32Array(MAX), pJitY = new Float32Array(MAX);
   var pSpreadW = new Float32Array(MAX), pSpreadC = new Float32Array(MAX);
   var pAnchorX = new Float32Array(MAX), pAnchorY = new Float32Array(MAX);
+  var tnx = new Float32Array(MAX), tny = new Float32Array(MAX);   // 目標點正規化座標（時間穩定指派用）
+  var tOffX = new Float32Array(MAX), tOffY = new Float32Array(MAX); // 格內固定偏移
   var pBucket = new Uint8Array(MAX), pRole = new Uint8Array(MAX); // 0 填滿 1 邊緣 2 逸散
   var dynBuf = new Float32Array(MAX * 4);    // x, y, depth, speed
   var staticBuf = new Float32Array(MAX * 4); // seed, size, alpha, role
@@ -304,7 +306,7 @@
     for (var i = 0; i < MAX; i++) {
       var hash = ((i * 2654435761) >>> 0) % 1000 / 1000;
       var hash2 = ((i * 2246822519) >>> 0) % 1000 / 1000;
-      var layer = hash < 0.58 ? 0 : (hash < 0.88 ? 1 : 2);
+      var layer = hash < 0.62 ? 0 : (hash < 0.92 ? 1 : 2);
       var ang = Math.random() * Math.PI * 2;
       var rad = Math.pow(Math.random(), 0.62);
       pAnchorX[i] = Math.cos(ang) * rad;
@@ -313,16 +315,19 @@
       pSeed[i] = Math.random();
       pDelay[i] = Math.random();
       pU[i] = (i * 0.61803398875) % 1;      // 黃金比例序列均勻鋪滿目標點
-      pRole[i] = hash2 > 0.98 ? 2 : (hash2 < 0.10 ? 1 : 0);
-      pJitX[i] = (Math.random() - 0.5) * 6.4;
-      pJitY[i] = (Math.random() - 0.5) * 6.4;
-      pSpreadC[i] = pRole[i] === 1 ? 2.1 : (pRole[i] === 2 ? 1.3 : 1);
+      pRole[i] = hash2 > 0.98 ? 2 : (hash2 < 0.07 ? 1 : 0);
+      tnx[i] = pU[i]; tny[i] = pDelay[i];
+      tOffX[i] = (Math.random() - 0.5) * 0.85;
+      tOffY[i] = (Math.random() - 0.5) * 0.85;
+      pJitX[i] = (Math.random() - 0.5) * 4.4;
+      pJitY[i] = (Math.random() - 0.5) * 4.4;
+      pSpreadC[i] = pRole[i] === 1 ? 0.18 : (pRole[i] === 2 ? 0.8 : 0.35);
       pSpreadW[i] = pRole[i] === 2 ? 7 : pSpreadC[i];
       tx[i] = 0; ty[i] = 0; tDepth[i] = 0.4;
-      var size = layer === 0 ? 1.45 + Math.pow(Math.random(), 2) * 2.0
-        : layer === 1 ? 2.7 + Math.random() * 3.2
-        : 5.4 + Math.random() * 6.5;
-      var alpha = layer === 0 ? 0.42 : layer === 1 ? 0.20 : 0.07;
+      var size = layer === 0 ? 1.3 + Math.pow(Math.random(), 2) * 1.6
+        : layer === 1 ? 2.3 + Math.random() * 2.4
+        : 4.2 + Math.random() * 4.3;
+      var alpha = layer === 0 ? 0.50 : layer === 1 ? 0.22 : 0.06;
       staticBuf[i * 4] = pSeed[i];
       staticBuf[i * 4 + 1] = size;
       staticBuf[i * 4 + 2] = alpha;
@@ -348,7 +353,7 @@
   }
   function updateFlow(t) {
     var aspect = W / Math.max(1, H);
-    var t1 = t * 0.32, t2 = t * 0.24, t3 = t * 0.17;
+    var t1 = t * 0.20, t2 = t * 0.15, t3 = t * 0.11;
     for (var gy = 0; gy < FH; gy++) {
       var ny = gy / (FH - 1) * 2 - 1;
       for (var gx = 0; gx < FW; gx++) {
@@ -378,15 +383,120 @@
   var handFreshAt = 0, poseFreshAt = 0;
   var transitionAt = -1e9;     // 形體切換時刻（散開如煙 → 再凝聚）
 
+  /* 穩定目標指派：形體不動時目標點不換位，粒子安定貼合造型不 churn。
+     已在形體內的粒子保留原目標（隨形體重心平移跟隨移動），只有落到形體外
+     或密度過剩的粒子才重新指派到密度不足的格子；邊緣角色指派到剪影邊緣格，
+     形成貼合輪廓的亮邊。密度全形體均勻，邊界銳利、內部無大洞。 */
+  var tInit = false, prevGridKey = '', prevCentroid = null;
+  var occBuf = new Int32Array(384 * 420);
+  var invalidEdgeBuf = new Int32Array(MAX), invalidFillBuf = new Int32Array(MAX);
+  var slotBuf = new Int32Array(MAX + 131072);
+  var sortBuf = new Int32Array(MAX);
+  function setTargetFromCell(i, cell, gw, gh, coeffs, dist, depthCap) {
+    var cx = cell % gw, cy = (cell / gw) | 0;
+    tnx[i] = (cx + 0.5 + tOffX[i]) / gw;
+    tny[i] = (cy + 0.5 + tOffY[i]) / gh;
+    tx[i] = coeffs.x0 + tnx[i] * coeffs.xs;
+    ty[i] = coeffs.y0 + tny[i] * coeffs.ys;
+    tDepth[i] = Math.min(dist[cell], depthCap) / depthCap;
+  }
+  /* 待指派粒子依舊位置二維分桶排序後均勻對應到空缺格（空缺格為掃描序），
+     新目標大致落在原位置附近高度，移動時跟隨鄰近部位而非全圖亂飛。 */
+  function assignInvalidList(list, count, slots, slotLen, gw, gh, coeffs, dist, depthCap, occ) {
+    if (!count || !slotLen) return;
+    var xBands = 16, yBands = 24, bands = xBands * yBands;
+    var bandCount = new Int32Array(bands), b, k, i;
+    function bandOf(idx) {
+      var bx = clamp((tnx[idx] * xBands) | 0, 0, xBands - 1);
+      var by = clamp((tny[idx] * yBands) | 0, 0, yBands - 1);
+      return by * xBands + bx;
+    }
+    for (k = 0; k < count; k++) bandCount[bandOf(list[k])]++;
+    var offset = 0, cursor = new Int32Array(bands);
+    for (b = 0; b < bands; b++) { cursor[b] = offset; offset += bandCount[b]; }
+    for (k = 0; k < count; k++) {
+      i = list[k];
+      sortBuf[cursor[bandOf(i)]++] = i;
+    }
+    for (k = 0; k < count; k++) {
+      i = sortBuf[k];
+      var cell = slots[Math.min(slotLen - 1, ((k + 0.5) * slotLen / count) | 0)];
+      setTargetFromCell(i, cell, gw, gh, coeffs, dist, depthCap);
+      occ[cell]++;
+    }
+  }
   function assignTargets() {
     if (!targets || !targets.fill.length) return;
-    var fill = targets.fill, edge = targets.edge;
     var n = Math.min(MAX, Math.max(activeCount, settings.count));
-    for (var i = 0; i < n; i++) {
-      var list = (pRole[i] === 1 && edge.length) ? edge : fill;
-      var pt = list[Math.min(list.length - 1, (pU[i] * list.length) | 0)];
-      tx[i] = pt.x; ty[i] = pt.y; tDepth[i] = pt.d || 0;
+    if (!targets.mask) {
+      /* 姿態骨架備援（點清單）：維持原本指派方式 */
+      var fill = targets.fill, edge = targets.edge;
+      for (var j = 0; j < n; j++) {
+        var list = (pRole[j] === 1 && edge.length) ? edge : fill;
+        var pt = list[Math.min(list.length - 1, (pU[j] * list.length) | 0)];
+        tx[j] = pt.x; ty[j] = pt.y; tDepth[j] = pt.d || 0;
+      }
+      tInit = false; prevCentroid = null;
+      return;
     }
+    var gw = targets.gw, gh = targets.gh, m = targets.mask;
+    var dist = targets.dist, coeffs = targets.coeffs;
+    var depthCap = Math.max(10, Math.round(gw * 0.0625));
+    var key = gw + 'x' + gh + 'x' + mode;
+    var dx = 0, dy = 0;
+    if (tInit && prevGridKey === key && prevCentroid) {
+      /* 隨形體重心平移跟隨（平滑 0.75，不拖影也不跳動） */
+      dx = clamp((targets.centroidNX - prevCentroid.x) * 0.75, -0.06, 0.06);
+      dy = clamp((targets.centroidNY - prevCentroid.y) * 0.75, -0.06, 0.06);
+      prevCentroid.x += dx; prevCentroid.y += dy;
+    } else {
+      tInit = false;
+      prevCentroid = { x: targets.centroidNX, y: targets.centroidNY };
+    }
+    prevGridKey = key;
+    var occ = occBuf.subarray(0, gw * gh); occ.fill(0);
+    var desired = n / Math.max(1, targets.inside);
+    var capPerCell = Math.max(2, Math.ceil(desired * 1.5));
+    var nEdge = 0, nFill = 0, i;
+    for (i = 0; i < n; i++) {
+      var valid = false, cell = -1;
+      if (tInit) {
+        tnx[i] += dx; tny[i] += dy;
+        var cx = (tnx[i] * gw) | 0, cy = (tny[i] * gh) | 0;
+        if (cx >= 0 && cx < gw && cy >= 0 && cy < gh) {
+          cell = cy * gw + cx;
+          /* 邊界一格內容忍：分割邊緣閃爍時不換位，安定不抖 */
+          var nearShape = m[cell] ||
+            (cx > 0 && m[cell - 1]) || (cx < gw - 1 && m[cell + 1]) ||
+            (cy > 0 && m[cell - gw]) || (cy < gh - 1 && m[cell + gw]);
+          if (nearShape && (pRole[i] === 1 || occ[cell] < capPerCell)) valid = true;
+        }
+      }
+      if (valid) {
+        occ[cell]++;
+        tx[i] = coeffs.x0 + tnx[i] * coeffs.xs;
+        ty[i] = coeffs.y0 + tny[i] * coeffs.ys;
+        tDepth[i] = Math.min(Math.max(dist[cell], 0), depthCap) / depthCap;
+      } else if (pRole[i] === 1) invalidEdgeBuf[nEdge++] = i;
+      else invalidFillBuf[nFill++] = i;
+    }
+    var edgeSlots = targets.edge.length ? targets.edge : targets.fill;
+    assignInvalidList(invalidEdgeBuf, nEdge, edgeSlots, edgeSlots.length,
+      gw, gh, coeffs, dist, depthCap, occ);
+    var slotTarget = Math.max(1, Math.round(desired)), slotLen = 0;
+    var insideCells = targets.fill;
+    for (var s = 0; s < insideCells.length; s++) {
+      var c = insideCells[s], need = slotTarget - occ[c];
+      for (var r = 0; r < need && slotLen < slotBuf.length; r++) slotBuf[slotLen++] = c;
+    }
+    if (slotLen) {
+      assignInvalidList(invalidFillBuf, nFill, slotBuf, slotLen,
+        gw, gh, coeffs, dist, depthCap, occ);
+    } else {
+      assignInvalidList(invalidFillBuf, nFill, insideCells, insideCells.length,
+        gw, gh, coeffs, dist, depthCap, occ);
+    }
+    tInit = true;
   }
 
   /* 形體切換：給粒子一股向外＋流場方向的衝量，彈簧暫時放鬆，煙散後再凝聚 */
@@ -396,14 +506,14 @@
     for (var i = 0; i < activeCount; i++) {
       var dx = px[i] - cx, dy = py[i] - cy;
       var len = Math.sqrt(dx * dx + dy * dy) || 1;
-      var mag = (0.18 + pSeed[i] * 0.65) * (pRole[i] === 1 ? 1.7 : 1);
+      var mag = (0.08 + pSeed[i] * 0.30) * (pRole[i] === 1 ? 1.3 : 1);
       vx[i] += dx / len * mag + (pSeed[i] - 0.5) * 0.8;
       vy[i] += dy / len * mag + (pDelay[i] - 0.5) * 0.8;
     }
   }
 
   /* 遮罩網格（人像剪影與手掌共用同一解析度，才能合併） */
-  var GW = isMobile ? 224 : 288, GH = 162;
+  var GW = isMobile ? 256 : 384, GH = 216;
   var humanFloat = null, handMask = null;
   var maskDirty = false, lastBuildAt = 0;
   function ensureGrid(vw, vh) {
@@ -473,7 +583,7 @@
       img.data[j] = rgb[0]; img.data[j + 1] = rgb[1]; img.data[j + 2] = rgb[2]; img.data[j + 3] = 255;
     }
     g.putImageData(img, 0, 0);
-    var sw = Math.max(8, Math.round(gw / 8)), sh = Math.max(8, Math.round(gh / 8));
+    var sw = Math.max(8, Math.round(gw / 5)), sh = Math.max(8, Math.round(gh / 5));
     if (glowCanvas.width !== sw || glowCanvas.height !== sh) { glowCanvas.width = sw; glowCanvas.height = sh; }
     var sg = glowCanvas.getContext('2d');
     sg.imageSmoothingEnabled = true;
@@ -482,9 +592,10 @@
     glowDirty = true; glowReady = true;
   }
 
-  /* 由遮罩產生目標：深度 BFS，中心格取樣權重高（更密更亮），邊緣格進逸散清單。
-     preserveMask（手掌）不經清理直接併入，手指不被侵蝕。 */
-  function targetsFromMask(mask, gw, gh, mapper, preserveMask) {
+  /* 由遮罩產生目標：深度 BFS 供明暗分層，填滿格清單供穩定指派均勻鋪滿。
+     preserveMask（手掌）不經清理直接併入，手指不被侵蝕。
+     coeffs 把正規化座標映射到螢幕：x = x0 + nx * xs。 */
+  function targetsFromMask(mask, gw, gh, coeffs, preserveMask) {
     var m = cleanMask(mask, gw, gh);
     var total = gw * gh, i, x, y;
     if (preserveMask) for (i = 0; i < total; i++) if (preserveMask[i]) m[i] = 1;
@@ -511,24 +622,28 @@
       if (p < total - gw && m[p + gw] && dist[p + gw] < 0) { dist[p + gw] = d; queue[qt++] = p + gw; }
     }
 
-    var edge = [], fill = [], sumX = 0, sumY = 0;
+    var insideCells = new Int32Array(inside);
+    var edgeCells = new Int32Array(inside);
+    var nIn = 0, nEdge = 0, sumX = 0, sumY = 0;
     for (y = 0; y < gh; y++) {
       for (x = 0; x < gw; x++) {
         i = y * gw + x;
         if (!m[i]) continue;
-        var dn = Math.min(dist[i], 18) / 18;
-        var pt = mapper((x + 0.5) / gw, (y + 0.5) / gh);
-        pt.d = dn;
-        sumX += pt.x; sumY += pt.y;
-        if (dist[i] === 0) edge.push(pt);
-        var reps = dn > 0.75 ? 4 : 3;
-        for (var r = 0; r < reps; r++) fill.push(pt);
+        insideCells[nIn++] = i;
+        if (dist[i] === 0) edgeCells[nEdge++] = i;
+        sumX += x; sumY += y;
       }
     }
+    var centroidNX = inside ? (sumX / inside + 0.5) / gw : 0.5;
+    var centroidNY = inside ? (sumY / inside + 0.5) / gh : 0.5;
     buildGlow(m, gw, gh);
     return {
-      edge: edge, fill: fill, coverage: inside / total, inside: inside,
-      cx: inside ? sumX / inside : W / 2, cy: inside ? sumY / inside : H / 2
+      edge: edgeCells.subarray(0, nEdge), fill: insideCells,
+      mask: m, dist: dist, gw: gw, gh: gh, coeffs: coeffs,
+      coverage: inside / total, inside: inside,
+      centroidNX: centroidNX, centroidNY: centroidNY,
+      cx: coeffs.x0 + centroidNX * coeffs.xs,
+      cy: coeffs.y0 + centroidNY * coeffs.ys
     };
   }
 
@@ -639,7 +754,7 @@
     var data = g.getImageData(0, 0, GW, gh).data;
     var mask = new Uint8Array(GW * gh);
     for (var i = 0; i < GW * gh; i++) mask[i] = data[i * 4 + 3] > 128 ? 1 : 0;
-    var res = targetsFromMask(mask, GW, gh, function (nx, ny) { return { x: nx * W, y: ny * H }; }, null);
+    var res = targetsFromMask(mask, GW, gh, { x0: 0, xs: W, y0: 0, ys: H }, null);
     targets = res; shapeCoverage = res.coverage;
     assignTargets();
   }
@@ -767,8 +882,8 @@
       '  float alpha = aStatic.z; float role = aStatic.w;',
       '  gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);',
       '  float isEdge = step(0.5, role) * step(role, 1.5);',
-      '  float tw = 0.82 + 0.18 * sin(uTime * (1.4 + seed * 2.2) + seed * 43.7);',
-      '  gl_PointSize = size * uSizeF * (0.9 + 0.25 * depth * uPresence) * (1.0 + 0.3 * isEdge);',
+      '  float tw = 0.92 + 0.08 * sin(uTime * (1.4 + seed * 2.2) + seed * 43.7);',
+      '  gl_PointSize = size * uSizeF * (0.9 + 0.25 * depth * uPresence) * (1.0 + 0.12 * isEdge);',
       '  vec3 col = mix(uEdge, uMid, smoothstep(0.0, 0.32, depth));',
       '  col = mix(col, uCore, smoothstep(0.45, 1.0, depth));',
       '  if (uRainbow > 0.5) {',
@@ -777,10 +892,10 @@
       '  }',
       '  if (seed > 0.972) col = mix(col, uAccent, 0.85);',
       '  col = mix(col, vec3(1.0), clamp(speed, 0.0, 1.0) * 0.30);',
-      '  float depthF = mix(1.0, 0.74 + 0.42 * depth, uPresence);',
+      '  float depthF = mix(1.0, 0.82 + 0.30 * depth, uPresence);',
       '  float a = alpha * uAlphaScale * tw * depthF;',
       '  a *= mix(1.0, mix(1.0, 0.65, uPresence), isEdge);',
-      '  float bright = 0.78 + 0.32 * depth * uPresence + speed * 0.5;',
+      '  float bright = 0.86 + 0.24 * depth * uPresence + speed * 0.5;',
       '  vColor = vec4(col * bright, a);',
       '}'
     ].join('\n'), [
@@ -789,7 +904,7 @@
       '  vec2 p = gl_PointCoord * 2.0 - 1.0;',
       '  float d2 = dot(p, p);',
       '  if (d2 > 1.0) discard;',
-      '  float a = vColor.a * (exp(-d2 * 3.4) + exp(-d2 * 1.1) * 0.32);',
+      '  float a = vColor.a * (exp(-d2 * 4.2) + exp(-d2 * 1.6) * 0.22);',
       '  gl_FragColor = vec4(vColor.rgb * a, a);',
       '}'
     ].join('\n'));
@@ -814,7 +929,7 @@
       '  bg += vec3(0.05, 0.09, 0.16) * neb * 0.55;',
       '  vec3 scene = texture2D(uScene, vUv).rgb;',
       '  vec3 bloom = texture2D(uBloom, vUv).rgb;',
-      '  vec3 glowCol = scene + bloom * 0.45;',
+      '  vec3 glowCol = scene + bloom * 0.32;',
       '  vec3 toned = vec3(1.0) - exp(-glowCol * 1.02);',
       '  float lum = clamp(dot(toned, vec3(0.35, 0.45, 0.2)), 0.0, 1.0);',
       '  vec3 col = bg * (1.0 - lum * 0.55) * uBgAlpha + toned;',
@@ -900,11 +1015,11 @@
     if (!GL) return;
     var pal = PALETTES[settings.theme];
     var sizeF = clamp(Math.sqrt(W * H) / 960, 0.6, 1.15) * DPR * renderScale;
-    var alphaScale = clamp(0.026 * W * H / (activeCount * Math.pow(clamp(Math.sqrt(W * H) / 960, 0.6, 1.15), 2)), 0.55, 2.2)
+    var alphaScale = clamp(0.033 * W * H / (activeCount * Math.pow(clamp(Math.sqrt(W * H) / 960, 0.6, 1.15), 2)), 0.55, 2.2)
       * lerp(0.55, 1.0, presence);
 
     /* 1) 拖尾：上一幀擴散 + 淡出（凝聚時收得快不糊造型，游移時絲縷綿長） */
-    var fadeMul = Math.pow(lerp(0.70, 0.22, presence), clamp(dtMs / 16.7, 0.4, 3));
+    var fadeMul = Math.pow(lerp(0.70, 0.10, presence), clamp(dtMs / 16.7, 0.4, 3));
     gl.bindFramebuffer(gl.FRAMEBUFFER, GL.sceneB.fb);
     gl.viewport(0, 0, GL.sceneB.w, GL.sceneB.h);
     gl.disable(gl.BLEND);
@@ -947,7 +1062,7 @@
       gl.bindTexture(gl.TEXTURE_2D, GL.glowTex);
       gl.uniform1i(GL.glow.u.uTex, 0);
       gl.uniform3fv(GL.glow.u.uColor, pal.mid);
-      gl.uniform1f(GL.glow.u.uAlpha, 0.026 * presence);
+      gl.uniform1f(GL.glow.u.uAlpha, 0.016 * presence);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.disableVertexAttribArray(gp); gl.disableVertexAttribArray(gu);
     }
@@ -1012,13 +1127,13 @@
   function render2D(t, dtMs) {
     var ctx = ctx2d;
     ctx.globalCompositeOperation = 'destination-out';
-    var fadeA = 1 - Math.pow(1 - (0.30 + 0.44 * presence), clamp(dtMs / 16.7, 0.4, 3));
+    var fadeA = 1 - Math.pow(1 - (0.30 + 0.60 * presence), clamp(dtMs / 16.7, 0.4, 3));
     ctx.fillStyle = 'rgba(0,0,0,' + fadeA.toFixed(3) + ')';
     ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
     if (presence > 0.02 && glowReady) {
       var rect = coverRect();
-      ctx.globalAlpha = 0.035 * presence;
+      ctx.globalAlpha = 0.022 * presence;
       ctx.imageSmoothingEnabled = true;
       if (rect.mirror) {
         ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1);
@@ -1030,10 +1145,10 @@
     var sizeF = clamp(Math.sqrt(W * H) / 960, 0.6, 1.15);
     var n = sprites.length;
     for (var i = 0; i < activeCount; i++) {
-      var tw = 0.82 + 0.18 * Math.sin(t * (1.4 + pSeed[i] * 2.2) + pSeed[i] * 43.7);
-      var s = staticBuf[i * 4 + 1] * sizeF * 2.1 * tw;
-      var depthF = lerp(1, 0.48 + 0.78 * tDepth[i], presence);
-      ctx.globalAlpha = clamp(staticBuf[i * 4 + 2] * 1.5 * tw * depthF, 0, 1);
+      var tw = 0.92 + 0.08 * Math.sin(t * (1.4 + pSeed[i] * 2.2) + pSeed[i] * 43.7);
+      var s = staticBuf[i * 4 + 1] * sizeF * 1.9 * tw;
+      var depthF = lerp(1, 0.60 + 0.62 * tDepth[i], presence);
+      ctx.globalAlpha = clamp(staticBuf[i * 4 + 2] * 1.7 * tw * depthF, 0, 1);
       ctx.drawImage(sprites[(i * 7) % n], px[i] - s / 2, py[i] - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
@@ -1051,15 +1166,15 @@
     var nebR = Math.min(W, H) * 0.46 * (1 + 0.04 * Math.sin(t * 0.5));
     var nebSX = nebR * (W > H ? 1.3 : 0.85), nebSY = nebR;
     for (var b = 0; b < 16; b++) {
-      var ang = t * 0.03 * (1.35 - (b / 15) * 0.75);
+      var ang = t * 0.022 * (1.35 - (b / 15) * 0.75);
       bucketCos[b] = Math.cos(ang); bucketSin[b] = Math.sin(ang);
     }
-    var transT = clamp((now - transitionAt) / 800, 0, 1);
-    var springScale = 0.35 + 0.65 * smooth(transT);
-    var kSpring = 0.11 * settings.strength * springScale;
-    var flowBase = 0.055 * settings.flow * (1 + (1 - transT) * 1.6);
-    var dampW = Math.pow(0.905, step), dampC = Math.pow(0.72, step);
-    var breath = 1 + 0.009 * Math.sin(t * 0.85);
+    var transT = clamp((now - transitionAt) / 600, 0, 1);
+    var springScale = 0.55 + 0.45 * smooth(transT);
+    var kSpring = 0.16 * settings.strength * springScale;
+    var flowBase = 0.055 * settings.flow * (1 + (1 - transT) * 0.9);
+    var dampW = Math.pow(0.905, step), dampC = Math.pow(0.62, step);
+    var breath = 1 + 0.0025 * Math.sin(t * 0.6);
     var tcx = targets ? targets.cx : cx, tcy = targets ? targets.cy : cy;
     var fw1 = FW - 1, fh1 = FH - 1;
     var invW = 1 / W, invH = 1 / H;
@@ -1081,8 +1196,9 @@
       var flowX = lerp(lerp(flowField[i00], flowField[i10], fxr), lerp(flowField[i01], flowField[i11], fxr), fyr);
       var flowY = lerp(lerp(flowField[i00 + 1], flowField[i10 + 1], fxr), lerp(flowField[i01 + 1], flowField[i11 + 1], fxr), fyr);
       var role = pRole[i];
-      var flowAmp = flowBase * (role === 1 ? 1.5 : role === 2 ? 2.2 : 1)
-        * lerp(1, role === 0 ? 0.16 : 0.55, pi);
+      /* 凝聚後流場只剩極緩慢的雲霧流動，造型安定不晃；游移時保留流動 */
+      var flowAmp = flowBase * (role === 1 ? 1.25 : role === 2 ? 1.8 : 1)
+        * lerp(1, role === 0 ? 0.025 : role === 1 ? 0.08 : 0.16, pi);
 
       /* 星雲錨點（差速旋轉） */
       var bc = bucketCos[pBucket[i]], bs = bucketSin[pBucket[i]];
@@ -1145,7 +1261,7 @@
         }
         lastDemoLabel = d.label;
       }
-      if (now - lastDemoBuild > 90) { buildDemoTargets(d, t); lastDemoBuild = now; }
+      if (now - lastDemoBuild > 80) { buildDemoTargets(d, t); lastDemoBuild = now; }
       if (d.condense > 0.55) {
         setStatus(d.label === 'palm' ? '預覽：分子雲凝聚成手掌與五指'
           : d.label === 'head' ? '預覽：分子雲凝聚成頭部特寫'
@@ -1154,7 +1270,7 @@
       } else if (d.condense > 0.08) setStatus('預覽：分子正在凝聚…', '');
       else setStatus('預覽：分子游移漂浮中', '');
     } else {
-      if (maskDirty && now - lastBuildAt > 70) rebuildCamTargets(now);
+      if (maskDirty && now - lastBuildAt > 60) rebuildCamTargets(now);
       var fresh = now - lastShapeAt < 1100;
       presenceGoal = fresh ? 1 : 0;
       if (!camReady) setStatus('正在啟動鏡頭…', '');
@@ -1164,7 +1280,7 @@
     }
     prevPresenceGoal = presenceGoal;
     /* 優雅緩動：凝聚約 1.2 秒、散開更慢，像煙霧聚散 */
-    var tau = presenceGoal > presence ? 300 : 620;
+    var tau = presenceGoal > presence ? 260 : 620;
     presence += (presenceGoal - presence) * Math.min(1, dt / tau);
     if (Math.abs(presenceGoal - presence) < 0.001) presence = presenceGoal;
 
@@ -1182,6 +1298,7 @@
   var handCanvas = document.createElement('canvas');
   var handCtx = handCanvas.getContext('2d', { willReadFrequently: true });
   var poseLandmarks = null;
+  var prevHands = [];
 
   function videoMap(nx, ny) {
     var vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
@@ -1196,8 +1313,15 @@
   function rebuildCamTargets(now) {
     maskDirty = false; lastBuildAt = now;
     var total = GW * GH, union = new Uint8Array(total), i;
-    for (i = 0; i < total; i++) union[i] = humanFloat[i] > 0.45 ? 1 : 0;
-    var res = targetsFromMask(union, GW, GH, videoMap, handMask);
+    for (i = 0; i < total; i++) union[i] = humanFloat[i] > 0.5 ? 1 : 0;
+    var vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+    var vScale = Math.max(W / vw, H / vh);
+    var coeffs = {
+      x0: (W - vw * vScale) / 2 + (settings.mirror ? vw * vScale : 0),
+      xs: (settings.mirror ? -1 : 1) * vw * vScale,
+      y0: (H - vh * vScale) / 2, ys: vh * vScale
+    };
+    var res = targetsFromMask(union, GW, GH, coeffs, handMask);
     if (res.coverage >= 0.0012 && res.coverage <= 0.985 && res.fill.length > 25) {
       targets = res; shapeCoverage = res.coverage; lastShapeAt = now;
       assignTargets();
@@ -1229,8 +1353,9 @@
     for (i = 0; i < total; i++) {
       var j = i * 4;
       var v = useAlpha ? data[j + 3] : (data[j] + data[j + 1] + data[j + 2]) / 3;
-      var target = v > 100 ? 1 : 0;
-      humanFloat[i] += (target - humanFloat[i]) * 0.6;
+      /* 軟性機率 + 時間平滑：邊緣次像素穩定，不閃爍也不拖影 */
+      var target = clamp((v - 60) / 140, 0, 1);
+      humanFloat[i] += (target - humanFloat[i]) * 0.5;
     }
     maskDirty = true;
   }
@@ -1288,8 +1413,21 @@
     var hands = res.multiHandLandmarks;
     ensureGrid(video.videoWidth || 1280, video.videoHeight || 720);
     handMask.fill(0);
-    if (!hands || !hands.length) { maskDirty = true; return; }
+    if (!hands || !hands.length) { prevHands = []; maskDirty = true; return; }
     handFreshAt = performance.now();
+    /* 關鍵點時間平滑：手掌造型安定，快速移動時不拖影 */
+    hands = hands.map(function (lm, hi) {
+      if (!lm || lm.length < 21) return lm;
+      var prev = prevHands[hi];
+      var jump = prev ? Math.hypot(lm[0].x - prev[0].x, lm[0].y - prev[0].y) : 1;
+      var a = (!prev || jump > 0.09) ? 1 : 0.55;
+      return lm.map(function (p, pi) {
+        return (prev && a < 1)
+          ? { x: prev[pi].x + (p.x - prev[pi].x) * a, y: prev[pi].y + (p.y - prev[pi].y) * a }
+          : { x: p.x, y: p.y };
+      });
+    });
+    prevHands = hands;
     if (handCanvas.width !== GW || handCanvas.height !== GH) { handCanvas.width = GW; handCanvas.height = GH; }
     var g = handCtx;
     g.globalCompositeOperation = 'copy';
@@ -1395,7 +1533,7 @@
     camBtn.textContent = '啟動中…'; camBtn.disabled = true;
     mode = 'camera'; camReady = false;
     navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: 'user', width: { ideal: isMobile ? 1280 : 1920 }, height: { ideal: isMobile ? 720 : 1080 } },
       audio: false
     }).then(function (s) {
       stream = s;
