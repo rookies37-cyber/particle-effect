@@ -210,12 +210,13 @@
     <button id="mirrorBtn" type="button" aria-pressed="true">鏡像</button>
   </div>
   <p class="note">
-    開啟鏡頭站到畫面裡，分子會填滿你的人像並安定凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。<span id="rendererInfo"></span>
+    開啟鏡頭站到畫面裡，分子會填滿你的人像並安定凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。前後鏡頭都可以偵測，按「切換後鏡頭／切換前鏡頭」反轉鏡頭後，偵測會自動接續（前鏡頭自動鏡像、後鏡頭自動取消鏡像），把手機轉向橫式或直式也會自動對齊。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。<span id="rendererInfo"></span>
   </p>
 </section>
 
 <nav id="bar" aria-label="主要控制">
   <button id="camBtn" type="button">開啟鏡頭</button>
+  <button id="flipBtn" type="button" aria-label="反轉鏡頭（前後鏡頭切換，偵測自動接續）">切換後鏡頭</button>
   <button id="panelBtn" type="button" aria-expanded="false">設定</button>
   <button id="fsBtn" type="button">全螢幕</button>
   <button id="shotBtn" type="button">截圖下載</button>
@@ -261,6 +262,7 @@
     showCam: false,
     dim: 0.80,
     mirror: true,
+    facing: 'user',    // 'user' 前鏡頭 | 'environment' 後鏡頭，兩者都可偵測
     lightAngle: -38,   // 主光方向（度）：負值光從左上來
     dof: 0.65          // 景深散景強度
   };
@@ -1704,10 +1706,10 @@
       if (maskDirty && now - lastBuildAt > 60) rebuildCamTargets(now);
       var fresh = now - lastShapeAt < 1100;
       presenceGoal = fresh ? 1 : 0;
-      if (!camReady) setStatus('正在啟動鏡頭…', '');
-      else if (fresh && now - handFreshAt < 1100) setStatus('偵測到手掌，分子雲凝聚中', 'condense');
-      else if (fresh) setStatus('凝聚人像中', 'condense');
-      else setStatus('游移中 — 站到鏡頭前，或把手掌伸向鏡頭', '');
+      if (!camReady) setStatus(camSwitching ? '反轉鏡頭中，偵測即將接續…' : '正在啟動' + camLabel() + '…', '');
+      else if (fresh && now - handFreshAt < 1100) setStatus('偵測到手掌，分子雲凝聚中（' + camLabel() + '）', 'condense');
+      else if (fresh) setStatus('凝聚人像中（' + camLabel() + '偵測）', 'condense');
+      else setStatus('游移中（' + camLabel() + '偵測中）— 站到鏡頭前，或把手掌伸向鏡頭', '');
     }
     prevPresenceGoal = presenceGoal;
     /* 優雅緩動：凝聚約 1.2 秒、散開更慢，像煙霧聚散 */
@@ -1721,8 +1723,52 @@
     else if (ctx2d) render2D(t, dt);
   }
 
-  /* ---------- 鏡頭與人像辨識（剪影 + 手掌 + 姿態備援） ---------- */
+  /* ---------- 鏡頭與人像辨識（剪影 + 手掌 + 姿態備援） ----------
+     前鏡頭（user）與後鏡頭（environment）共用同一套偵測：反轉鏡頭時只換
+     影像串流，模型不重載、偵測迴圈不中斷，遮罩清空後由新鏡頭重新凝聚。 */
   var camReady = false, stream = null, camLoopOn = false;
+  var camSwitching = false;      // 反轉切換中：舊鏡頭的辨識結果一律丟棄
+  var lastVideoAspect = 0;
+  function camLabel() { return settings.facing === 'environment' ? '後鏡頭' : '前鏡頭'; }
+  function updateFlipBtn() {
+    var b = document.getElementById('flipBtn');
+    if (b) b.textContent = settings.facing === 'environment' ? '切換前鏡頭' : '切換後鏡頭';
+  }
+  /* 前鏡頭鏡像（照鏡子感）、後鏡頭不鏡像；偵測座標映射同步跟隨 settings.mirror */
+  function applyMirrorForFacing() {
+    settings.mirror = settings.facing !== 'environment';
+    video.classList.toggle('mirror', settings.mirror);
+    var mb = document.getElementById('mirrorBtn');
+    if (mb) mb.setAttribute('aria-pressed', String(settings.mirror));
+    maskDirty = true;
+  }
+  function clearDetection() {
+    poseLandmarks = null; prevHands = [];
+    if (humanFloat) humanFloat.fill(0);
+    if (handMask) handMask.fill(0);
+    handFreshAt = 0; poseFreshAt = 0; lastShapeAt = 0;
+    maskDirty = true;
+  }
+  /* 依螢幕方向要求解析度：直式手機給直式畫面、橫式給橫式，偵測不被裁切 */
+  function camConstraints() {
+    var portrait = window.innerHeight >= window.innerWidth;
+    var w = isMobile ? (portrait ? 720 : 1280) : 1920;
+    var h = isMobile ? (portrait ? 1280 : 720) : 1080;
+    return {
+      video: { facingMode: { ideal: settings.facing }, width: { ideal: w }, height: { ideal: h } },
+      audio: false
+    };
+  }
+  /* 以實際取得的鏡頭為準（單鏡頭裝置可能忽略 facingMode 要求） */
+  function syncActualFacing(s) {
+    try {
+      var tr = s && s.getVideoTracks && s.getVideoTracks()[0];
+      var fm = tr && tr.getSettings && tr.getSettings().facingMode;
+      if (fm === 'user' || fm === 'environment') settings.facing = fm;
+    } catch (e) {}
+    applyMirrorForFacing();
+    updateFlipBtn();
+  }
   var segModel = null, poseModel = null, handsModel = null, modelsFailed = false;
   var processing = false, sendIdx = 0;
   var maskCanvas = document.createElement('canvas');
@@ -1772,7 +1818,7 @@
   }
 
   function onSegResults(res) {
-    if (!res.segmentationMask || mode !== 'camera') return;
+    if (!res.segmentationMask || mode !== 'camera' || camSwitching) return;
     ensureGrid(video.videoWidth || 1280, video.videoHeight || 720);
     if (maskCanvas.width !== GW || maskCanvas.height !== GH) { maskCanvas.width = GW; maskCanvas.height = GH; }
     maskCtx.globalCompositeOperation = 'copy';
@@ -1797,7 +1843,7 @@
     return lm[i] && (lm[i].visibility == null || lm[i].visibility > 0.45);
   }
   function onPoseResults(res) {
-    if (mode !== 'camera') return;
+    if (mode !== 'camera' || camSwitching) return;
     var lm = res.poseLandmarks;
     if (lm && lm.length > 28) {
       var headShoulders = lmVisible(lm, 0) && lmVisible(lm, 11) && lmVisible(lm, 12);
@@ -1841,7 +1887,7 @@
     [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
   ];
   function onHandsResults(res) {
-    if (mode !== 'camera') return;
+    if (mode !== 'camera' || camSwitching) return;
     var hands = res.multiHandLandmarks;
     ensureGrid(video.videoWidth || 1280, video.videoHeight || 720);
     handMask.fill(0);
@@ -1947,13 +1993,14 @@
   }
 
   var camBtn = document.getElementById('camBtn');
+  var flipBtn = document.getElementById('flipBtn');
   function stopCamera() {
-    camLoopOn = false; camReady = false; mode = 'preview';
-    poseLandmarks = null;
-    humanFloat.fill(0); handMask.fill(0);
+    camLoopOn = false; camReady = false; camSwitching = false; mode = 'preview';
+    clearDetection();
     if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
     video.srcObject = null; video.style.display = 'none'; dimEl.style.opacity = 0;
     camBtn.textContent = '開啟鏡頭'; camBtn.classList.remove('on');
+    camBtn.disabled = false; flipBtn.disabled = false;
     startT = performance.now() - 3000;
     lastDemoBuild = 0; lastDemoLabel = '';
   }
@@ -1962,29 +2009,31 @@
       setError('此瀏覽器不支援鏡頭，請改用 Chrome／Safari 最新版');
       return;
     }
-    camBtn.textContent = '啟動中…'; camBtn.disabled = true;
+    camBtn.textContent = '啟動中…'; camBtn.disabled = true; flipBtn.disabled = true;
     mode = 'camera'; camReady = false;
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: isMobile ? 1280 : 1920 }, height: { ideal: isMobile ? 720 : 1080 } },
-      audio: false
-    }).then(function (s) {
+    clearDetection();
+    navigator.mediaDevices.getUserMedia(camConstraints()).then(function (s) {
       stream = s;
+      syncActualFacing(s);
       video.srcObject = stream;
-      video.classList.toggle('mirror', settings.mirror);
       applyCamVisibility();
       return video.play();
     }).then(function () {
       camReady = true; camLoopOn = true;
-      camBtn.disabled = false;
+      camBtn.disabled = false; flipBtn.disabled = false;
       camBtn.textContent = '關閉鏡頭'; camBtn.classList.add('on');
-      if (video.videoWidth) ensureGrid(video.videoWidth, video.videoHeight);
+      if (video.videoWidth) {
+        ensureGrid(video.videoWidth, video.videoHeight);
+        lastVideoAspect = video.videoWidth / video.videoHeight;
+      }
+      clearDetection();
       camLoop();
       loadModels().catch(function () {
         modelsFailed = true;
         setError('人像辨識模型載入失敗，請確認網路後重新開啟鏡頭');
       });
     }).catch(function (err) {
-      camBtn.disabled = false;
+      camBtn.disabled = false; flipBtn.disabled = false;
       stopCamera();
       if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
         setError('鏡頭權限被拒絕 — 請在瀏覽器設定允許使用鏡頭後再試');
@@ -1998,6 +2047,75 @@
   camBtn.addEventListener('click', function () {
     errorUntil = 0; lastStatus = '';
     if (mode === 'camera') stopCamera(); else startCamera();
+  });
+
+  /* 反轉鏡頭：前 ↔ 後。偵測模型與迴圈保留，只換串流；切換期間丟棄舊結果，
+     新鏡頭畫面就緒後清空遮罩重新偵測，分子會散開再依新鏡頭人像凝聚。
+     鏡頭未開啟時按此鈕，先選好要用的鏡頭再開啟。 */
+  function switchCamera() {
+    if (camSwitching) return;
+    errorUntil = 0; lastStatus = '';
+    var prevFacing = settings.facing;
+    settings.facing = prevFacing === 'environment' ? 'user' : 'environment';
+    applyMirrorForFacing();
+    updateFlipBtn();
+    if (mode !== 'camera') {
+      setStatus('已選' + camLabel() + '，按「開啟鏡頭」開始偵測', '', true);
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      settings.facing = prevFacing; applyMirrorForFacing(); updateFlipBtn();
+      setError('此瀏覽器不支援切換鏡頭');
+      return;
+    }
+    camSwitching = true; camReady = false;
+    camBtn.disabled = true; flipBtn.disabled = true;
+    clearDetection();
+    if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
+    video.srcObject = null;
+    navigator.mediaDevices.getUserMedia(camConstraints()).then(function (s) {
+      stream = s;
+      syncActualFacing(s);
+      video.srcObject = stream;
+      applyCamVisibility();
+      return video.play();
+    }).then(function () {
+      /* 等舊鏡頭最後一筆辨識回來（結果已被丟棄）再開放，避免舊遮罩寫入 */
+      var waited = 0;
+      (function finish() {
+        if (processing && waited < 2000) { waited += 80; setTimeout(finish, 80); return; }
+        if (mode !== 'camera') return;
+        if (video.videoWidth) {
+          ensureGrid(video.videoWidth, video.videoHeight);
+          lastVideoAspect = video.videoWidth / video.videoHeight;
+        }
+        clearDetection();
+        camSwitching = false; camReady = true;
+        camBtn.disabled = false; flipBtn.disabled = false;
+        lastStatus = '';
+        setStatus('已反轉為' + camLabel() + '，偵測接續中', '', true);
+      })();
+    }).catch(function () {
+      /* 反轉失敗（例如裝置只有單鏡頭）：自動切回原鏡頭繼續偵測 */
+      settings.facing = prevFacing;
+      applyMirrorForFacing(); updateFlipBtn();
+      camSwitching = false;
+      setError('反轉鏡頭失敗，已切回' + camLabel() + '繼續偵測');
+      startCamera();
+    });
+  }
+  flipBtn.addEventListener('click', switchCamera);
+
+  /* 裝置旋轉（直式 ↔ 橫式）或鏡頭比例改變時，偵測網格自動跟著新比例重建 */
+  video.addEventListener('resize', function () {
+    if (mode !== 'camera' || !video.videoWidth) return;
+    var aspect = video.videoWidth / video.videoHeight;
+    ensureGrid(video.videoWidth, video.videoHeight);
+    if (lastVideoAspect && Math.abs(aspect - lastVideoAspect) / lastVideoAspect > 0.2) {
+      clearDetection();
+    }
+    lastVideoAspect = aspect;
+    maskDirty = true;
   });
 
   /* ---------- 控制項 ---------- */
@@ -2128,6 +2246,7 @@
     resizeFlow();
     if (GL) resizeGL();
     resizeGPU();
+    if (mode === 'camera' && video.videoWidth) ensureGrid(video.videoWidth, video.videoHeight);
     lastDemoBuild = 0; maskDirty = true;
   }
   window.addEventListener('resize', resize);
