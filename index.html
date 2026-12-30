@@ -25,7 +25,8 @@
     position: fixed; inset: 0; z-index: 1; background: #04070d;
     opacity: 0; pointer-events: none; transition: opacity .3s;
   }
-  #stage { position: fixed; inset: 0; z-index: 2; display: block; }
+  #stage, #stageGpu { position: fixed; inset: 0; z-index: 2; display: block; }
+  #stageGpu { display: none; }
   .vignette {
     position: fixed; inset: 0; z-index: 3; pointer-events: none;
     background: radial-gradient(90% 80% at 50% 45%, transparent 58%, rgba(0,0,0,.42) 100%);
@@ -37,7 +38,9 @@
     top: calc(14px + env(safe-area-inset-top, 0px)); left: 14px;
     display: flex; align-items: center; gap: 9px;
     padding: 8px 15px 8px 12px; border-radius: 999px;
-    background: rgba(7, 11, 18, .52); border: 1px solid rgba(190, 220, 255, .14);
+    background: linear-gradient(135deg, rgba(16,26,42,.62), rgba(7,11,18,.5));
+    border: 1px solid rgba(190, 220, 255, .16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 10px 30px rgba(0,0,0,.35);
     backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
     font-size: 12.5px; letter-spacing: .1em; max-width: calc(100vw - 28px);
     color: rgba(232, 242, 252, .92);
@@ -78,8 +81,10 @@
   button:disabled { opacity: .38; cursor: default; transform: none; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 1.5px solid rgba(159,208,255,.85); outline-offset: 2px; }
   #camBtn {
-    background: rgba(242, 248, 255, .94); color: #0a1420; border-color: transparent;
-    font-weight: 500; padding: 9px 28px; box-shadow: 0 0 28px rgba(190,225,255,.32);
+    background: linear-gradient(135deg, #ffffff, #d9ecff 58%, #bcd9f7);
+    color: #0a1420; border-color: transparent;
+    font-weight: 500; padding: 9px 28px;
+    box-shadow: 0 0 28px rgba(190,225,255,.32), inset 0 1px 0 #fff;
   }
   #camBtn:hover { background: #fff; }
   #camBtn.on { background: rgba(255, 216, 202, .94); box-shadow: 0 0 24px rgba(255,190,160,.28); }
@@ -94,8 +99,12 @@
     background: rgba(7, 11, 18, .66); border: 1px solid rgba(190,220,255,.15);
     border-radius: 22px; padding: 20px 22px 16px;
     backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
-    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.07);
     display: none;
+  }
+  #panel::before {
+    content: ""; position: absolute; top: 0; left: 22px; right: 22px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(140,205,255,.65), rgba(255,205,140,.5), transparent);
   }
   #panel.open { display: block; transform: translate(-50%, 0); animation: panelIn .3s ease; }
   @keyframes panelIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
@@ -111,7 +120,8 @@
     width: 100%; height: 34px; margin: 0; background: transparent; cursor: pointer;
   }
   .ctl input[type="range"]::-webkit-slider-runnable-track {
-    height: 2px; border-radius: 2px; background: rgba(190,220,255,.28);
+    height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, rgba(159,208,255,.85) var(--fill, 50%), rgba(190,220,255,.22) var(--fill, 50%));
   }
   .ctl input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none; appearance: none;
@@ -152,6 +162,7 @@
 <body>
 <video id="cam" playsinline muted></video>
 <div id="dim"></div>
+<canvas id="stageGpu"></canvas>
 <canvas id="stage"></canvas>
 <div class="vignette"></div>
 
@@ -185,13 +196,21 @@
       <label for="dimRange">鏡頭畫面暗化 <output id="dimOut"></output></label>
       <input id="dimRange" type="range" min="0" max="95" step="5">
     </div>
+    <div class="ctl">
+      <label for="lightRange">主光方向 <output id="lightOut"></output></label>
+      <input id="lightRange" type="range" min="-70" max="70" step="2">
+    </div>
+    <div class="ctl">
+      <label for="dofRange">景深散景 <output id="dofOut"></output></label>
+      <input id="dofRange" type="range" min="0" max="100" step="5">
+    </div>
   </div>
   <div class="toggles">
     <button id="showCam" type="button" aria-pressed="false">顯示鏡頭畫面</button>
     <button id="mirrorBtn" type="button" aria-pressed="true">鏡像</button>
   </div>
   <p class="note">
-    開啟鏡頭站到畫面裡，分子會填滿你的人像並安定凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。
+    開啟鏡頭站到畫面裡，分子會填滿你的人像並安定凝聚成形：全身、半身、只有頭部特寫都可以，把手掌張開伸向鏡頭也會凝聚成掌形與五指。離開鏡頭後，分子散回緩慢旋轉的星雲。影像只在本機瀏覽器即時處理，不會上傳或儲存。<span id="rendererInfo"></span>
   </p>
 </section>
 
@@ -206,6 +225,10 @@
 (function () {
   'use strict';
   var canvas = document.getElementById('stage');
+  var gpuCanvas = document.getElementById('stageGpu');
+  /* ?renderer=webgl / canvas2d 可強制 fallback 路徑（驗證用）；預設 WebGPU 優先 */
+  var forceRenderer = '';
+  try { forceRenderer = new URLSearchParams(location.search).get('renderer') || ''; } catch (e) {}
   var video = document.getElementById('cam');
   var dimEl = document.getElementById('dim');
   var statusEl = document.getElementById('status');
@@ -217,6 +240,7 @@
   /* WebGL 偵測：不支援時 fallback 到 Canvas 2D 渲染（同一套粒子物理） */
   var gl = null;
   try {
+    if (forceRenderer === 'canvas2d') throw new Error('forced 2d');
     var probe = document.createElement('canvas');
     var probeCtx = probe.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false })
       || probe.getContext('experimental-webgl');
@@ -236,8 +260,20 @@
     theme: 'white',
     showCam: false,
     dim: 0.80,
-    mirror: true
+    mirror: true,
+    lightAngle: -38,   // 主光方向（度）：負值光從左上來
+    dof: 0.65          // 景深散景強度
   };
+  function lightDir() {
+    var r = settings.lightAngle * Math.PI / 180;
+    var x = Math.sin(r) * 0.85, y = Math.cos(r) * 0.75, z = 0.62;
+    var len = Math.sqrt(x * x + y * y + z * z) || 1;
+    return [x / len, y / len, z / len];
+  }
+  function setRendererInfo(name) {
+    var el = document.getElementById('rendererInfo');
+    if (el) el.textContent = '目前渲染：' + name + '。';
+  }
   var MAX = 50000;
   var activeCount = settings.count;
   var renderScale = 1;           // 效能降級時降低場景解析度
@@ -571,7 +607,7 @@
   /* 雲霧底光：把遮罩縮小模糊，墊在粒子下給形體體積感 */
   var glowCanvas = document.createElement('canvas');
   var glowSrc = document.createElement('canvas');
-  var glowDirty = false, glowReady = false;
+  var glowDirty = false, glowReady = false, gpuGlowDirty = false;
   function buildGlow(mask, gw, gh) {
     if (glowSrc.width !== gw || glowSrc.height !== gh) { glowSrc.width = gw; glowSrc.height = gh; }
     var g = glowSrc.getContext('2d');
@@ -589,7 +625,7 @@
     sg.imageSmoothingEnabled = true;
     sg.globalCompositeOperation = 'copy';
     sg.drawImage(glowSrc, 0, 0, sw, sh);
-    glowDirty = true; glowReady = true;
+    glowDirty = true; gpuGlowDirty = true; glowReady = true;
   }
 
   /* 由遮罩產生目標：深度 BFS 供明暗分層，填滿格清單供穩定指派均勻鋪滿。
@@ -796,7 +832,10 @@
     if (!vs || !fs) return null;
     var prog = gl.createProgram();
     gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      if (window.console) console.warn('shader link:', gl.getProgramInfoLog(prog));
+      return null;
+    }
     var uniforms = {}, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
     for (var i = 0; i < n; i++) {
       var info = gl.getActiveUniform(prog, i);
@@ -866,12 +905,19 @@
       '  gl_FragColor = vec4(uColor * a, a);',
       '}'
     ].join('\n'));
+    /* 寫實光影粒子：每顆視為微小霧球——球面法線漫反射＋高光＋邊緣光（rim），
+       再疊形體層級的主光陰影（依剪影深度與相對重心位置推估形體法線）與
+       景深散景（離焦粒子放大、變淡、邊緣柔化成 bokeh）。 */
     var points = makeProgram([
       'attribute vec4 aDyn; attribute vec4 aStatic;',
       'uniform vec2 uRes; uniform float uTime; uniform float uSizeF;',
-      'uniform float uAlphaScale; uniform float uPresence; uniform float uRainbow;',
-      'uniform vec3 uCore; uniform vec3 uMid; uniform vec3 uEdge; uniform vec3 uAccent;',
-      'varying vec4 vColor;',
+      'uniform float uAlphaScale; uniform float uRainbow;',
+      'uniform vec3 uCore; uniform vec3 uMid; uniform vec3 uAccent;',
+      /* 與 fragment 共用的 uniform 必須同精度，否則 program link 失敗 */
+      'uniform mediump float uPresence; uniform mediump vec3 uEdge;',
+      'uniform mediump vec3 uLightDir; uniform float uDof;',
+      'uniform vec2 uCentroid; uniform float uFormR;',
+      'varying vec4 vColor; varying vec4 vMisc;',
       'vec3 hsv2rgb(vec3 c){',
       '  vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);',
       '  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);',
@@ -883,7 +929,11 @@
       '  gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);',
       '  float isEdge = step(0.5, role) * step(role, 1.5);',
       '  float tw = 0.92 + 0.08 * sin(uTime * (1.4 + seed * 2.2) + seed * 43.7);',
-      '  gl_PointSize = size * uSizeF * (0.9 + 0.25 * depth * uPresence) * (1.0 + 0.12 * isEdge);',
+      '  float zPseudo = fract(seed * 7.13);',
+      '  float coc = abs(zPseudo - 0.5) * 2.0; coc = coc * coc * uDof;',
+      '  coc *= 0.25 + 0.75 * smoothstep(1.5, 5.0, size);',
+      '  gl_PointSize = size * uSizeF * (0.9 + 0.25 * depth * uPresence)',
+      '    * (1.0 + 0.12 * isEdge) * (1.0 + coc * 1.7);',
       '  vec3 col = mix(uEdge, uMid, smoothstep(0.0, 0.32, depth));',
       '  col = mix(col, uCore, smoothstep(0.45, 1.0, depth));',
       '  if (uRainbow > 0.5) {',
@@ -892,26 +942,45 @@
       '  }',
       '  if (seed > 0.972) col = mix(col, uAccent, 0.85);',
       '  col = mix(col, vec3(1.0), clamp(speed, 0.0, 1.0) * 0.30);',
+      '  vec2 formVec = (pos - uCentroid) / max(uFormR, 1.0);',
+      '  formVec.y = -formVec.y;',
+      '  vec3 formN = normalize(vec3(formVec * (1.0 - depth * 0.55), 0.35 + depth * 0.85));',
+      '  float formDiff = 0.60 + 0.62 * max(dot(formN, uLightDir), 0.0);',
+      '  float ao = mix(0.66, 1.06, depth);',
+      '  col *= mix(1.0, formDiff * ao, uPresence);',
       '  float depthF = mix(1.0, 0.82 + 0.30 * depth, uPresence);',
-      '  float a = alpha * uAlphaScale * tw * depthF;',
+      '  float a = alpha * uAlphaScale * tw * depthF / (1.0 + coc * 1.25);',
       '  a *= mix(1.0, mix(1.0, 0.65, uPresence), isEdge);',
       '  float bright = 0.86 + 0.24 * depth * uPresence + speed * 0.5;',
       '  vColor = vec4(col * bright, a);',
+      '  vMisc = vec4(coc, depth, size, speed);',
       '}'
     ].join('\n'), [
-      'precision mediump float; varying vec4 vColor;',
+      'precision mediump float; varying vec4 vColor; varying vec4 vMisc;',
+      'uniform vec3 uLightDir; uniform vec3 uEdge; uniform float uPresence;',
       'void main(){',
-      '  vec2 p = gl_PointCoord * 2.0 - 1.0;',
+      '  vec2 p = gl_PointCoord * 2.0 - 1.0; p.y = -p.y;',
       '  float d2 = dot(p, p);',
       '  if (d2 > 1.0) discard;',
-      '  float a = vColor.a * (exp(-d2 * 4.2) + exp(-d2 * 1.6) * 0.22);',
-      '  gl_FragColor = vec4(vColor.rgb * a, a);',
+      '  float coc = vMisc.x; float size = vMisc.z;',
+      '  vec3 N = normalize(vec3(p, sqrt(max(0.0, 1.0 - d2))));',
+      '  float diff = 0.52 + 0.72 * max(dot(N, uLightDir), 0.0);',
+      '  float fine = 1.0 - smoothstep(1.6, 4.2, size);',
+      '  vec3 hv = normalize(uLightDir + vec3(0.0, 0.0, 1.0));',
+      '  float spec = pow(max(dot(N, hv), 0.0), 30.0) * (0.15 + 0.85 * fine);',
+      '  float rim = pow(1.0 - N.z, 2.4) * (0.35 + 0.65 * uPresence);',
+      '  float sharp = exp(-d2 * 4.2) + exp(-d2 * 1.6) * 0.22;',
+      '  float bokeh = smoothstep(1.0, 0.45, sqrt(d2)) * 0.8;',
+      '  float profile = mix(sharp, bokeh, clamp(coc, 0.0, 1.0));',
+      '  float a = vColor.a * profile;',
+      '  vec3 col = vColor.rgb * diff + vec3(1.0) * spec * 0.55 + uEdge * rim * 0.5;',
+      '  gl_FragColor = vec4(col * a, a);',
       '}'
     ].join('\n'));
     var comp = makeProgram(QUAD_VS, [
       'precision highp float; varying vec2 vUv;',
       'uniform sampler2D uScene; uniform sampler2D uBloom;',
-      'uniform float uTime; uniform float uBgAlpha; uniform vec2 uRes;',
+      'uniform float uTime; uniform float uBgAlpha; uniform vec2 uRes; uniform vec3 uLightDir;',
       'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
       'float noise(vec2 p){',
       '  vec2 i = floor(p), f = fract(p);',
@@ -927,6 +996,9 @@
       '  float neb = noise(vUv * vec2(3.0, 2.2) + vec2(uTime * 0.008, 0.0))',
       '            * noise(vUv * vec2(6.0, 4.4) - vec2(0.0, uTime * 0.006));',
       '  bg += vec3(0.05, 0.09, 0.16) * neb * 0.55;',
+      '  vec2 lightPos = vec2(0.5 + uLightDir.x * 0.55, 0.68 + uLightDir.y * 0.28);',
+      '  vec2 ld = (vUv - lightPos) * vec2(uRes.x / uRes.y, 1.0);',
+      '  bg += vec3(0.30, 0.42, 0.62) * exp(-dot(ld, ld) * 2.6) * 0.16;',
       '  vec3 scene = texture2D(uScene, vUv).rgb;',
       '  vec3 bloom = texture2D(uBloom, vUv).rgb;',
       '  vec3 glowCol = scene + bloom * 0.32;',
@@ -1007,6 +1079,7 @@
     var showCam = settings.showCam && mode === 'camera';
     gl.uniform1f(GL.comp.u.uBgAlpha, showCam ? 0 : 1);
     gl.uniform2f(GL.comp.u.uRes, canvas.width, canvas.height);
+    gl.uniform3fv(GL.comp.u.uLightDir, lightDir());
     drawQuad(GL.comp);
     gl.disable(gl.BLEND);
   }
@@ -1088,6 +1161,10 @@
     gl.uniform3fv(GL.points.u.uMid, pal.mid);
     gl.uniform3fv(GL.points.u.uEdge, pal.edge);
     gl.uniform3fv(GL.points.u.uAccent, pal.accent);
+    gl.uniform3fv(GL.points.u.uLightDir, lightDir());
+    gl.uniform1f(GL.points.u.uDof, settings.dof);
+    gl.uniform2f(GL.points.u.uCentroid, targets ? targets.cx : W / 2, targets ? targets.cy : H / 2);
+    gl.uniform1f(GL.points.u.uFormR, Math.min(W, H) * 0.42);
     gl.drawArrays(gl.POINTS, 0, activeCount);
     gl.disableVertexAttribArray(dLoc); gl.disableVertexAttribArray(sLoc);
     gl.disable(gl.BLEND);
@@ -1154,6 +1231,352 @@
     ctx.globalAlpha = 1;
   }
 
+  /* ================================================================
+     WebGPU 渲染（優先）：instanced quad 粒子 + WGSL 寫實光影 shader
+     （球面法線漫反射/高光/rim、形體主光陰影、景深散景、雲霧底光）。
+     不支援或裝置遺失時自動退回下方 WebGL，再退回 Canvas 2D。
+     ================================================================ */
+  var GPU = null, gpuReady = false;
+  var gpuUniformData = new Float32Array(40);
+  var WGSL_COMMON = [
+    'struct U {',
+    '  res: vec2f, time: f32, sizeF: f32,',
+    '  alphaScale: f32, presence: f32, rainbow: f32, dof: f32,',
+    '  lightDir: vec3f, bgAlpha: f32,',
+    '  centroid: vec2f, formR: f32, glowAlpha: f32,',
+    '  core: vec3f, pad0: f32,',
+    '  mid: vec3f, pad1: f32,',
+    '  edge: vec3f, pad2: f32,',
+    '  accent: vec3f, pad3: f32,',
+    '  glowRect: vec4f,',
+    '  glowUv: vec2f, aspect: f32, pad4: f32,',
+    '};',
+    '@group(0) @binding(0) var<uniform> u: U;'
+  ].join('\n');
+
+  function gpuFallback(reason) {
+    if (window.console && reason) console.warn('WebGPU fallback:', reason);
+    gpuReady = false; GPU = null;
+    gpuCanvas.style.display = 'none';
+    canvas.style.display = 'block';
+    setRendererInfo(gl ? 'WebGL（fallback）' : 'Canvas 2D（fallback）');
+  }
+
+  function resizeGPU() {
+    if (!gpuReady || !GPU) return;
+    var w = Math.max(2, Math.round(canvas.width * renderScale));
+    var h = Math.max(2, Math.round(canvas.height * renderScale));
+    if (gpuCanvas.width !== w || gpuCanvas.height !== h) {
+      gpuCanvas.width = w; gpuCanvas.height = h;
+    }
+    gpuCanvas.style.width = W + 'px';
+    gpuCanvas.style.height = H + 'px';
+  }
+
+  function initGPU() {
+    if (forceRenderer === 'webgl' || forceRenderer === 'canvas2d') return;
+    if (!navigator.gpu) { setRendererInfo(gl ? 'WebGL（fallback）' : 'Canvas 2D（fallback）'); return; }
+    navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then(function (adapter) {
+      if (!adapter) throw new Error('no adapter');
+      return adapter.requestDevice();
+    }).then(function (device) {
+      var ctx = gpuCanvas.getContext('webgpu');
+      if (!ctx) throw new Error('no webgpu context');
+      var format = navigator.gpu.getPreferredCanvasFormat();
+      ctx.configure({ device: device, format: format, alphaMode: 'premultiplied' });
+      device.addEventListener('uncapturederror', function (e) {
+        gpuFallback(e.error && e.error.message);
+      });
+      device.lost.then(function (info) {
+        if (gpuReady) gpuFallback(info && info.message);
+      });
+
+      var bgModule = device.createShaderModule({ code: WGSL_COMMON + '\n' + [
+        'struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };',
+        '@vertex fn vs(@builtin(vertex_index) i: u32) -> VSOut {',
+        '  var p = vec2f(-1.0, -1.0);',
+        '  if (i == 1u) { p = vec2f(3.0, -1.0); }',
+        '  if (i == 2u) { p = vec2f(-1.0, 3.0); }',
+        '  var out: VSOut; out.pos = vec4f(p, 0.0, 1.0); out.uv = p * 0.5 + 0.5;',
+        '  return out;',
+        '}',
+        'fn hash(p: vec2f) -> f32 {',
+        '  return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);',
+        '}',
+        'fn noise(p: vec2f) -> f32 {',
+        '  let i = floor(p); let f = fract(p);',
+        '  let w = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x),',
+        '             mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), w.x), w.y);',
+        '}',
+        '@fragment fn fs(in: VSOut) -> @location(0) vec4f {',
+        '  var p = in.uv * 2.0 - 1.0; p.x *= u.aspect;',
+        '  let r = length(p * vec2f(0.82, 1.0));',
+        '  var bg = mix(vec3f(0.045, 0.075, 0.125), vec3f(0.008, 0.014, 0.028),',
+        '               smoothstep(0.0, 1.45, r));',
+        '  let neb = noise(in.uv * vec2f(3.0, 2.2) + vec2f(u.time * 0.008, 0.0))',
+        '          * noise(in.uv * vec2f(6.0, 4.4) - vec2f(0.0, u.time * 0.006));',
+        '  bg += vec3f(0.05, 0.09, 0.16) * neb * 0.55;',
+        '  let lightPos = vec2f(0.5 + u.lightDir.x * 0.55, 0.68 + u.lightDir.y * 0.28);',
+        '  let ld = (in.uv - lightPos) * vec2f(u.aspect, 1.0);',
+        '  bg += vec3f(0.30, 0.42, 0.62) * exp(-dot(ld, ld) * 2.6) * 0.16;',
+        '  let vig = 1.0 - 0.42 * smoothstep(0.55, 1.5, r);',
+        '  bg *= vig;',
+        '  let grain = hash(in.pos.xy + fract(u.time) * 371.0) - 0.5;',
+        '  bg += grain * 0.028;',
+        '  return vec4f(max(bg, vec3f(0.0)) * u.bgAlpha, u.bgAlpha);',
+        '}'
+      ].join('\n') });
+
+      var glowModule = device.createShaderModule({ code: WGSL_COMMON + '\n' + [
+        '@group(1) @binding(0) var glowTex: texture_2d<f32>;',
+        '@group(1) @binding(1) var glowSamp: sampler;',
+        'struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };',
+        '@vertex fn vs(@builtin(vertex_index) i: u32) -> VSOut {',
+        '  let cx = select(-1.0, 1.0, (i & 1u) == 1u);',
+        '  let cy = select(-1.0, 1.0, i >= 2u);',
+        '  let tx = cx * 0.5 + 0.5; let ty = cy * 0.5 + 0.5;',
+        '  var out: VSOut;',
+        '  out.pos = vec4f(mix(u.glowRect.x, u.glowRect.z, tx),',
+        '                  mix(u.glowRect.w, u.glowRect.y, ty), 0.0, 1.0);',
+        '  out.uv = vec2f(mix(u.glowUv.x, u.glowUv.y, tx), ty);',
+        '  return out;',
+        '}',
+        '@fragment fn fs(in: VSOut) -> @location(0) vec4f {',
+        '  let a = textureSample(glowTex, glowSamp, in.uv).a * u.glowAlpha;',
+        '  return vec4f(u.mid * a, a);',
+        '}'
+      ].join('\n') });
+
+      var ptModule = device.createShaderModule({ code: WGSL_COMMON + '\n' + [
+        'struct VSOut {',
+        '  @builtin(position) pos: vec4f,',
+        '  @location(0) p: vec2f,',
+        '  @location(1) color: vec4f,',
+        '  @location(2) misc: vec4f,',
+        '};',
+        'fn hsv2rgb(c: vec3f) -> vec3f {',
+        '  let p = abs(fract(c.xxx + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);',
+        '  return c.z * mix(vec3f(1.0), clamp(p - 1.0, vec3f(0.0), vec3f(1.0)), c.y);',
+        '}',
+        '@vertex fn vs(@location(0) corner: vec2f,',
+        '              @location(1) dyn: vec4f,',
+        '              @location(2) stat: vec4f) -> VSOut {',
+        '  let pos = dyn.xy; let depth = dyn.z; let speed = dyn.w;',
+        '  let seed = stat.x; let size = stat.y; let alpha = stat.z; let role = stat.w;',
+        '  let isEdge = step(0.5, role) * step(role, 1.5);',
+        '  let tw = 0.92 + 0.08 * sin(u.time * (1.4 + seed * 2.2) + seed * 43.7);',
+        '  let zPseudo = fract(seed * 7.13);',
+        '  var coc = abs(zPseudo - 0.5) * 2.0; coc = coc * coc * u.dof;',
+        '  coc *= 0.25 + 0.75 * smoothstep(1.5, 5.0, size);',
+        '  let sizeCss = size * u.sizeF * (0.9 + 0.25 * depth * u.presence)',
+        '    * (1.0 + 0.12 * isEdge) * (1.0 + coc * 1.7);',
+        '  let center = vec2f(pos.x / u.res.x * 2.0 - 1.0, 1.0 - pos.y / u.res.y * 2.0);',
+        '  var out: VSOut;',
+        '  out.pos = vec4f(center + corner * sizeCss / u.res, 0.0, 1.0);',
+        '  out.p = corner;',
+        '  var col = mix(u.edge, u.mid, smoothstep(0.0, 0.32, depth));',
+        '  col = mix(col, u.core, smoothstep(0.45, 1.0, depth));',
+        '  if (u.rainbow > 0.5) {',
+        '    let rc = hsv2rgb(vec3f(fract(seed * 0.85 + depth * 0.3 + u.time * 0.006), 0.5, 1.0));',
+        '    col = mix(rc, vec3f(1.0), depth * 0.5);',
+        '  }',
+        '  if (seed > 0.972) { col = mix(col, u.accent, 0.85); }',
+        '  col = mix(col, vec3f(1.0), clamp(speed, 0.0, 1.0) * 0.30);',
+        '  var formVec = (pos - u.centroid) / max(u.formR, 1.0);',
+        '  formVec.y = -formVec.y;',
+        '  let formN = normalize(vec3f(formVec * (1.0 - depth * 0.55), 0.35 + depth * 0.85));',
+        '  let formDiff = 0.60 + 0.62 * max(dot(formN, u.lightDir), 0.0);',
+        '  let ao = mix(0.66, 1.06, depth);',
+        '  col *= mix(1.0, formDiff * ao, u.presence);',
+        '  let depthF = mix(1.0, 0.82 + 0.30 * depth, u.presence);',
+        '  var a = alpha * u.alphaScale * tw * depthF / (1.0 + coc * 1.25);',
+        '  a *= mix(1.0, mix(1.0, 0.65, u.presence), isEdge);',
+        '  let bright = 0.86 + 0.24 * depth * u.presence + speed * 0.5;',
+        '  out.color = vec4f(col * bright, a);',
+        '  out.misc = vec4f(coc, depth, size, speed);',
+        '  return out;',
+        '}',
+        '@fragment fn fs(in: VSOut) -> @location(0) vec4f {',
+        '  let d2 = dot(in.p, in.p);',
+        '  if (d2 > 1.0) { discard; }',
+        '  let coc = in.misc.x; let size = in.misc.z;',
+        '  let N = normalize(vec3f(in.p, sqrt(max(0.0, 1.0 - d2))));',
+        '  let diff = 0.52 + 0.72 * max(dot(N, u.lightDir), 0.0);',
+        '  let fine = 1.0 - smoothstep(1.6, 4.2, size);',
+        '  let hv = normalize(u.lightDir + vec3f(0.0, 0.0, 1.0));',
+        '  let spec = pow(max(dot(N, hv), 0.0), 30.0) * (0.15 + 0.85 * fine);',
+        '  let rim = pow(1.0 - N.z, 2.4) * (0.35 + 0.65 * u.presence);',
+        '  let sharp = exp(-d2 * 4.2) + exp(-d2 * 1.6) * 0.22;',
+        '  let bokeh = smoothstep(1.0, 0.45, sqrt(d2)) * 0.8;',
+        '  let profile = mix(sharp, bokeh, clamp(coc, 0.0, 1.0));',
+        '  let a = in.color.a * profile;',
+        '  let col = in.color.rgb * diff + vec3f(spec * 0.55) + u.edge * rim * 0.5;',
+        '  return vec4f(col * a, a);',
+        '}'
+      ].join('\n') });
+
+      var additive = {
+        color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+      };
+      var bgPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: bgModule, entryPoint: 'vs' },
+        fragment: { module: bgModule, entryPoint: 'fs', targets: [{ format: format }] },
+        primitive: { topology: 'triangle-list' }
+      });
+      var glowPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: glowModule, entryPoint: 'vs' },
+        fragment: { module: glowModule, entryPoint: 'fs', targets: [{ format: format, blend: additive }] },
+        primitive: { topology: 'triangle-strip' }
+      });
+      var ptPipe = device.createRenderPipeline({
+        layout: 'auto',
+        vertex: {
+          module: ptModule, entryPoint: 'vs',
+          buffers: [
+            { arrayStride: 8, stepMode: 'vertex',
+              attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+            { arrayStride: 16, stepMode: 'instance',
+              attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x4' }] },
+            { arrayStride: 16, stepMode: 'instance',
+              attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x4' }] }
+          ]
+        },
+        fragment: { module: ptModule, entryPoint: 'fs', targets: [{ format: format, blend: additive }] },
+        primitive: { topology: 'triangle-list' }
+      });
+
+      var uniformBuf = device.createBuffer({
+        size: gpuUniformData.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+      var quadBuf = device.createBuffer({
+        size: 48, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+      });
+      device.queue.writeBuffer(quadBuf, 0, new Float32Array([
+        -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1
+      ]));
+      var dynGpuBuf = device.createBuffer({
+        size: dynBuf.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+      });
+      var staticGpuBuf = device.createBuffer({
+        size: staticBuf.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+      });
+      device.queue.writeBuffer(staticGpuBuf, 0, staticBuf);
+
+      function uniformGroup(pipe) {
+        return device.createBindGroup({
+          layout: pipe.getBindGroupLayout(0),
+          entries: [{ binding: 0, resource: { buffer: uniformBuf } }]
+        });
+      }
+      GPU = {
+        device: device, ctx: ctx, format: format,
+        bgPipe: bgPipe, glowPipe: glowPipe, ptPipe: ptPipe,
+        bgGroup: uniformGroup(bgPipe),
+        glowGroup: uniformGroup(glowPipe),
+        ptGroup: uniformGroup(ptPipe),
+        uniformBuf: uniformBuf, quadBuf: quadBuf,
+        dynBuf: dynGpuBuf, staticBuf: staticGpuBuf,
+        glowTex: null, glowTexGroup: null, glowW: 0, glowH: 0,
+        sampler: device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
+      };
+      gpuReady = true;
+      gpuGlowDirty = true;
+      gpuCanvas.style.display = 'block';
+      canvas.style.display = 'none';
+      resizeGPU();
+      setRendererInfo('WebGPU（Shader 光影粒子）');
+    }).catch(function (err) {
+      gpuFallback(err && err.message);
+    });
+  }
+
+  function renderGPU(t) {
+    if (!gpuReady || !GPU) return;
+    var device = GPU.device;
+    var pal = PALETTES[settings.theme];
+    var sizeBase = clamp(Math.sqrt(W * H) / 960, 0.6, 1.15);
+    var alphaScale = clamp(0.033 * W * H / (activeCount * sizeBase * sizeBase), 0.55, 2.2)
+      * lerp(0.55, 1.0, presence) * 0.92;
+    var rect = coverRect();
+    var ld = lightDir();
+    var d = gpuUniformData;
+    d[0] = W; d[1] = H; d[2] = t; d[3] = sizeBase;
+    d[4] = alphaScale; d[5] = presence; d[6] = pal.rainbow; d[7] = settings.dof;
+    d[8] = ld[0]; d[9] = ld[1]; d[10] = ld[2];
+    d[11] = (settings.showCam && mode === 'camera') ? 0 : 1;
+    d[12] = targets ? targets.cx : W / 2;
+    d[13] = targets ? targets.cy : H / 2;
+    d[14] = Math.min(W, H) * 0.42;
+    d[15] = 0.016 * presence;
+    d.set(pal.core, 16); d.set(pal.mid, 20); d.set(pal.edge, 24); d.set(pal.accent, 28);
+    d[32] = rect.x / W * 2 - 1;
+    d[33] = 1 - rect.y / H * 2;
+    d[34] = (rect.x + rect.w) / W * 2 - 1;
+    d[35] = 1 - (rect.y + rect.h) / H * 2;
+    d[36] = rect.mirror ? 1 : 0;
+    d[37] = rect.mirror ? 0 : 1;
+    d[38] = W / Math.max(1, H);
+    device.queue.writeBuffer(GPU.uniformBuf, 0, d);
+    device.queue.writeBuffer(GPU.dynBuf, 0, dynBuf, 0, activeCount * 4);
+
+    if (presence > 0.02 && glowReady && gpuGlowDirty) {
+      if (!GPU.glowTex || GPU.glowW !== glowCanvas.width || GPU.glowH !== glowCanvas.height) {
+        if (GPU.glowTex) GPU.glowTex.destroy();
+        GPU.glowTex = device.createTexture({
+          size: [glowCanvas.width, glowCanvas.height],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST |
+                 GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        GPU.glowW = glowCanvas.width; GPU.glowH = glowCanvas.height;
+        GPU.glowTexGroup = device.createBindGroup({
+          layout: GPU.glowPipe.getBindGroupLayout(1),
+          entries: [
+            { binding: 0, resource: GPU.glowTex.createView() },
+            { binding: 1, resource: GPU.sampler }
+          ]
+        });
+      }
+      device.queue.copyExternalImageToTexture(
+        { source: glowCanvas, flipY: true },
+        { texture: GPU.glowTex },
+        [glowCanvas.width, glowCanvas.height]
+      );
+      gpuGlowDirty = false;
+    }
+
+    var encoder = device.createCommandEncoder();
+    var pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: GPU.ctx.getCurrentTexture().createView(),
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        loadOp: 'clear', storeOp: 'store'
+      }]
+    });
+    pass.setPipeline(GPU.bgPipe);
+    pass.setBindGroup(0, GPU.bgGroup);
+    pass.draw(3);
+    if (presence > 0.02 && glowReady && GPU.glowTexGroup) {
+      pass.setPipeline(GPU.glowPipe);
+      pass.setBindGroup(0, GPU.glowGroup);
+      pass.setBindGroup(1, GPU.glowTexGroup);
+      pass.draw(4);
+    }
+    pass.setPipeline(GPU.ptPipe);
+    pass.setBindGroup(0, GPU.ptGroup);
+    pass.setVertexBuffer(0, GPU.quadBuf);
+    pass.setVertexBuffer(1, GPU.dynBuf);
+    pass.setVertexBuffer(2, GPU.staticBuf);
+    pass.draw(6, activeCount);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  }
+
   /* ---------- 物理步進 ---------- */
   var bucketCos = new Float32Array(16), bucketSin = new Float32Array(16);
   function stepPhysics(t, dtMs, now) {
@@ -1212,6 +1635,14 @@
 
       var ax = flowX * flowAmp + (wax - x) * 0.0022 * (1 - pi) + (tgx - x) * kSpring * pi;
       var ay = flowY * flowAmp + (way - y) * 0.0022 * (1 - pi) + (tgy - y) * kSpring * pi;
+      /* 凝聚途中如雲渦旋捲入＋緩慢上升對流；pi→1 時歸零，造型安定不晃 */
+      var swirl = pi * (1 - pi) * 4 * 0.0016 * settings.flow;
+      if (swirl > 0.00001) {
+        var sdx = x - tcx, sdy = y - tcy;
+        var slen = Math.sqrt(sdx * sdx + sdy * sdy) + 30;
+        ax += (-sdy / slen) * swirl * 60;
+        ay += (sdx / slen) * swirl * 60 - swirl * 14;
+      }
       var damp = lerp(dampW, dampC, pi);
       var nvx = (vx[i] + ax * step) * damp;
       var nvy = (vy[i] + ay * step) * damp;
@@ -1244,10 +1675,10 @@
       var avg = fpsAcc / Math.max(1, fpsN);
       if (avg > 27) {
         if (activeCount > minCount) activeCount = Math.max(minCount, Math.round(activeCount * 0.72));
-        else if (gl && renderScale > 0.6) { renderScale = Math.max(0.6, renderScale - 0.15); resizeGL(); }
+        else if ((gl || gpuReady) && renderScale > 0.6) { renderScale = Math.max(0.6, renderScale - 0.15); resizeGL(); resizeGPU(); }
       } else if (avg < 17.5) {
         if (activeCount < settings.count) activeCount = Math.min(settings.count, Math.round(activeCount * 1.18));
-        else if (gl && renderScale < 1) { renderScale = Math.min(1, renderScale + 0.15); resizeGL(); }
+        else if ((gl || gpuReady) && renderScale < 1) { renderScale = Math.min(1, renderScale + 0.15); resizeGL(); resizeGPU(); }
       }
       fpsAcc = 0; fpsN = 0; fpsTimer = 0;
     }
@@ -1285,7 +1716,8 @@
     if (Math.abs(presenceGoal - presence) < 0.001) presence = presenceGoal;
 
     stepPhysics(t, dt, now);
-    if (gl && GL) renderGL(t, dt);
+    if (gpuReady) renderGPU(t);
+    else if (gl && GL) renderGL(t, dt);
     else if (ctx2d) render2D(t, dt);
   }
 
@@ -1576,9 +2008,14 @@
 
   function bindRange(id, outId, get, set, fmt) {
     var el = document.getElementById(id), out = document.getElementById(outId);
-    el.value = get(); out.textContent = fmt(get());
+    function paint() {
+      var min = parseFloat(el.min), max = parseFloat(el.max);
+      var pct = max > min ? (parseFloat(el.value) - min) / (max - min) * 100 : 50;
+      el.style.setProperty('--fill', pct.toFixed(1) + '%');
+    }
+    el.value = get(); out.textContent = fmt(get()); paint();
     el.addEventListener('input', function () {
-      set(parseFloat(el.value)); out.textContent = fmt(parseFloat(el.value));
+      set(parseFloat(el.value)); out.textContent = fmt(parseFloat(el.value)); paint();
     });
   }
   bindRange('count', 'countOut',
@@ -1596,6 +2033,14 @@
   bindRange('dimRange', 'dimOut',
     function () { return settings.dim * 100; },
     function (v) { settings.dim = v / 100; applyCamVisibility(); },
+    function (v) { return Math.round(v) + '%'; });
+  bindRange('lightRange', 'lightOut',
+    function () { return settings.lightAngle; },
+    function (v) { settings.lightAngle = v; },
+    function (v) { return (v < 0 ? '左上 ' : v > 0 ? '右上 ' : '正上 ') + Math.abs(Math.round(v)) + '°'; });
+  bindRange('dofRange', 'dofOut',
+    function () { return settings.dof * 100; },
+    function (v) { settings.dof = v / 100; },
     function (v) { return Math.round(v) + '%'; });
 
   document.getElementById('theme').addEventListener('change', function (e) {
@@ -1656,10 +2101,11 @@
       g.fillStyle = 'rgba(4,7,13,' + settings.dim + ')';
       g.fillRect(0, 0, out.width, out.height);
     }
-    /* WebGL 未保留 drawing buffer：擷取前同步重繪合成幀 */
-    if (gl && GL) compositeOnly((performance.now() - startT) / 1000);
+    /* 未保留 drawing buffer：擷取前同步重繪一幀再複製 */
+    if (gpuReady) renderGPU((performance.now() - startT) / 1000);
+    else if (gl && GL) compositeOnly((performance.now() - startT) / 1000);
     g.globalCompositeOperation = 'lighter';
-    g.drawImage(canvas, 0, 0);
+    g.drawImage(gpuReady ? gpuCanvas : canvas, 0, 0, out.width, out.height);
     out.toBlob(function (blob) {
       if (!blob) return;
       var a = document.createElement('a');
@@ -1681,6 +2127,7 @@
     if (ctx2d) ctx2d.setTransform(DPR, 0, 0, DPR, 0, 0);
     resizeFlow();
     if (GL) resizeGL();
+    resizeGPU();
     lastDemoBuild = 0; maskDirty = true;
   }
   window.addEventListener('resize', resize);
@@ -1705,6 +2152,8 @@
       initGL();
     });
   }
+  setRendererInfo(gl ? 'WebGL（fallback）' : 'Canvas 2D（fallback）');
+  initGPU();
   requestAnimationFrame(frame);
 })();
 </script>
